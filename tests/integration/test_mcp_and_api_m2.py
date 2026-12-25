@@ -172,7 +172,7 @@ def test_ready_endpoint_returns_503_when_db_unavailable(
     container = _make_container(sqlite_url)
     try:
         app = create_app(container.settings, container=container, mount_mcp=False)
-        monkeypatch.setattr("apps.api.app.check_database_health", lambda _eng: False)
+        monkeypatch.setattr("ecb.services.container.check_database_health", lambda _eng: False)
         with TestClient(app) as client:
             r = client.get("/ready")
             assert r.status_code == 503
