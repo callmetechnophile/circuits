@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ecb.domain.enums import EntityType, OperationType, RecordState, Role
-from ecb.domain.exceptions import PolicyDeniedError
+from ecb.domain.exceptions import ImmutableRecordError, PolicyDeniedError
 from ecb.security.context import CallerContext
 
 # Autonomous record categories agents may create/append without human approval.
@@ -159,5 +159,7 @@ def enforce_policy(
         current_state=current_state,
     )
     if not decision.allowed:
+        if decision.rule_id == "IMMUTABLE_RECORD":
+            raise ImmutableRecordError(f"[{decision.rule_id}] {decision.reason}")
         raise PolicyDeniedError(f"[{decision.rule_id}] {decision.reason}")
     return decision

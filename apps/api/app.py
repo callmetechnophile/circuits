@@ -136,6 +136,24 @@ class ECBAuthAndLoggingMiddleware:
             await self.app(scope, receive, _send_with_request_id)
             return
 
+        # Enforce request body size limit even for chunked requests without Content-Length.
+        bytes_received = 0
+        body_too_large = False
+
+        async def _bounded_receive() -> Any:
+            nonlocal bytes_received, body_too_large
+            message = await receive()
+            if message.get("type") == "http.request":
+                chunk = message.get("body", b"")
+                bytes_received += len(chunk)
+                if bytes_received > max_bytes:
+                    body_too_large = True
+                    raise DomainError(
+                        f"Request exceeds maximum allowed size of {max_bytes} bytes.",
+                        code="PAYLOAD_TOO_LARGE",
+                    )
+            return message
+
         token = None
         try:
             if self.container.settings.auth_enabled:
@@ -165,9 +183,10 @@ class ECBAuthAndLoggingMiddleware:
             scope.setdefault("state", {})["caller"] = caller
             scope["state"]["request_id"] = request_id
             token = current_caller_var.set(caller)
-            await self.app(scope, receive, _send_with_request_id)
+            await self.app(scope, _bounded_receive, _send_with_request_id)
         except DomainError as exc:
-            await _json_error(exc.http_status, exc.code, exc.message)
+            http_status = 413 if body_too_large else exc.http_status
+            await _json_error(http_status, exc.code, exc.message)
         finally:
             if token is not None:
                 current_caller_var.reset(token)

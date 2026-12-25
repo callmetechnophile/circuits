@@ -130,6 +130,13 @@ class DecisionService:
             if current is None:
                 raise NotFoundError(f"Decision '{decision_id}' not found.")
             caller.require_project_access(current.project_id)
+            enforce_policy(
+                caller,
+                entity_type=EntityType.DECISION,
+                operation=OperationType.UPDATE,
+                project_id=current.project_id,
+                current_state=current.state,
+            )
             validate_mutable_in_place(EntityType.DECISION, current.state)
             if current.revision != payload.expected_revision:
                 raise ConflictError(

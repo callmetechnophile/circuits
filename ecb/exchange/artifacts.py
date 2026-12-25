@@ -327,7 +327,8 @@ class LocalArtifactMirror:
                     "refusing to overwrite existing artifact."
                 )
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(artifact.markdown, encoding="utf-8")
+        with target.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(artifact.markdown)
         return target
 
     def read(self, relative_path: str) -> tuple[ArtifactMetadata, str]:

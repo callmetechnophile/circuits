@@ -4,10 +4,20 @@ from __future__ import annotations
 
 from logging.config import fileConfig
 
+from pathlib import Path
+
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from adapters.persistence.orm import Base
+
+
+def _ensure_sqlite_dir(url: str | None) -> None:
+    if not url or not url.startswith("sqlite:///"):
+        return
+    raw = url.removeprefix("sqlite:///")
+    if raw not in ("", ":memory:"):
+        Path(raw).parent.mkdir(parents=True, exist_ok=True)
 
 config = context.config
 
@@ -44,6 +54,8 @@ def run_migrations_online() -> None:
             context.run_migrations()
         return
 
+    url = config.get_main_option("sqlalchemy.url")
+    _ensure_sqlite_dir(url)
     engine = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",

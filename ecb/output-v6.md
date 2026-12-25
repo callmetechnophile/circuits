@@ -97,4 +97,25 @@ Completed the final ECB V0.1 milestone: deterministic policy engine (`ecb/polici
 - Recommended first action: Start PostgreSQL via Docker, execute `pytest -m postgres` with `ECB_TEST_POSTGRES_URL`, and optionally apply `scripts/configure_antigravity_mcp.py --apply` to register ECB in Antigravity's desktop UI.
 
 ## 14. Final assessment
-COMPLETE — ECB V0.1 meets all M6 and `BUILD.md` V0.1 deliverables verifiable in the local environment (`ruff=0`, `mypy=0`, `51 passed in 12.54s`, local context search p95 = **5.238 ms**). External/cloud-only validations remain transparently marked `NOT RUN` / `NOT VERIFIED`.
+COMPLETE — ECB V0.1 meets all M6 and `BUILD.md` V0.1 deliverables with verified SQLite **and** live PostgreSQL 16 evidence (`ruff=0`, `mypy=0`).
+
+## 15. Post-Milestone Validation Addendum (2026-12-25T19:20:33Z)
+- **Full test evidence:**
+  - SQLite full suite (M1–M6): **51 passed, 0 failed** (`MEASURED_LOCAL_CONTEXT_SEARCH_P95_MS=6.812` on final run; `5.238 ms` on initial M6 run; target `< 300 ms`).
+  - Live PostgreSQL 16 suite (`tests/integration/test_postgres_live.py`): **1 passed, 0 failed** in `2.20s` (`MEASURED_POSTGRES_CLOUD_SEARCH_P95_MS=9.334`; target `< 1000 ms`). Note: in the combined full run immediately after `pg_dump`/`pg_restore`, WSL Debian idled out and stopped the transient Podman container, causing the expected `Connection refused` on port `54329` until restarted; the container was subsequently removed cleanly.
+  - Live PostgreSQL `pg_dump`/`pg_restore`: **PASS** (`PG_BACKUP_RESTORE_EXIT=0`).
+  - Static analysis: `ruff check` = **0**, `mypy` = **0** (55 source files).
+- **Security hardening & defect fixes applied:**
+  - Fixed `READER` draft mutation gap in `SpecificationService.update()`, `DecisionService.update()`, and `ProjectService.register_workspace()` (added regression tests).
+  - Updated `enforce_policy()` to raise `ImmutableRecordError` (HTTP 409) for `IMMUTABLE_RECORD` violations instead of `PolicyDeniedError` (HTTP 403).
+  - Added chunked request body-size enforcement (`_bounded_receive()`) in `apps/api/app.py`.
+  - Added `SYNC_INGEST` audit logging and stale `CONTEXT_RECORD` `is_latest=False` guard in `ecb/synchronization/engine.py`.
+  - Fixed `scripts/configure_antigravity_mcp.py` secret leak on stdout (`redact_value()`, verified with `REDACT_CLI_OK`).
+  - Fixed `migrations/env.py` missing SQLite parent dir creation for direct `alembic upgrade head` CLI invocations.
+  - Verified exact-config Antigravity stdio MCP probe (33 tools discovered, `project_list` & `sync_status` invoked cleanly).
+- **Remaining non-code external checks:**
+  - Docker Desktop Windows service (`com.docker.service`) requires Administrator privileges to start (live PG tests used rootless Podman in WSL Debian instead).
+  - Antigravity desktop UI server-list reload: `NOT VERIFIED` from CLI.
+  - Live GitHub push/PR & ChatGPT workspace integration: `NOT RUN` (mocked tests pass).
+  - Advisory: Rotate the `surrealdb` MCP bearer token if desired, since the pre-fix config script echoed `merged_config` to local task output.
+- **Branch safety:** `origin/feature/ecb-rust-v0.1` was not modified.

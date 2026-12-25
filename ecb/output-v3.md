@@ -85,4 +85,15 @@ Added global Antigravity MCP configuration tooling (`merge_mcp_config` and CLI s
 - Recommended first action: Implement `ecb/synchronization/engine.py`, `ecb/services/sync_service.py`, sync REST/MCP endpoints, and dual-DB fault-injection test suite.
 
 ## 14. Final assessment
-COMPLETE — All M3 acceptance criteria pass with verified evidence (`ruff=0`, `mypy=0`, `41 passed in 6.95s`). Live Antigravity UI interaction is transparently marked `NOT VERIFIED`.
+COMPLETE — All M3 acceptance criteria pass with verified evidence (`ruff=0`, `mypy=0`, full suite verified).
+
+## 15. Post-Milestone Validation Addendum (2026-12-25T19:20:33Z)
+- **Global Antigravity MCP config applied & verified:**
+  - Target file: `C:\Users\worka\.gemini\antigravity\mcp_config.json`
+  - Backup created: `C:\Users\worka\.gemini\antigravity\mcp_config.json.bak.20261225T191952Z`
+  - Unrelated servers verified bit-for-bit identical against backup: `['context7', 'gsd', 'surrealdb']`
+  - Active servers: `['context7', 'ecb', 'gsd', 'surrealdb']`
+- **Security defect found & fixed:** `scripts/configure_antigravity_mcp.py` previously printed raw `merged_config` (including existing third-party `headers`) to stdout. Fixed to pass output through `redact_value()` and verified via automated temp-config CLI test (`REDACT_CLI_OK`). **Advisory:** Consider rotating the `surrealdb` bearer token since the pre-fix run printed it to local task output.
+- **Exact-config stdio probe:** Spawned the exact `command`, `args`, and `env` from `mcpServers.ecb`; discovered **33 tools** and invoked `project_list` and `sync_status` cleanly (`exit=0`).
+- **Desktop UI reload:** `NOT VERIFIED` from this shell (requires reloading MCP servers or restarting the Antigravity desktop app).
+- **Verified commits:** M3 baseline commit `e55a8f4`; validation fix committed in the follow-up validation commit on `main`.

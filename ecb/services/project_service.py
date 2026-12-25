@@ -17,6 +17,7 @@ from ecb.domain.models import (
     new_uuid,
     utc_now,
 )
+from ecb.policies.engine import enforce_policy
 from ecb.repositories.interfaces import UnitOfWork
 from ecb.security.context import CallerContext
 from ecb.services._common import record_mutation
@@ -155,6 +156,12 @@ class ProjectService:
 
     def register_workspace(self, caller: CallerContext, payload: WorkspaceCreate) -> WorkspaceDTO:
         caller.require_project_access(payload.project_id)
+        enforce_policy(
+            caller,
+            entity_type=EntityType.WORKSPACE,
+            operation=OperationType.CREATE,
+            project_id=payload.project_id,
+        )
         now = utc_now()
         with self._uow_factory() as uow:
             if uow.projects.get_by_id(payload.project_id) is None:

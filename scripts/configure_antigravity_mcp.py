@@ -12,6 +12,7 @@ from ecb.integration.antigravity_config import (
     build_stdio_entry,
     merge_mcp_config,
 )
+from ecb.logging import redact_value
 
 
 def main() -> None:
@@ -45,7 +46,7 @@ def main() -> None:
         apply=args.apply,
         replace_existing=args.replace_existing,
     )
-    print(json.dumps(result, indent=2))
+    print(json.dumps(redact_value(result), indent=2))
 
 
 if __name__ == "__main__":

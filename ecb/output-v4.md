@@ -88,4 +88,16 @@ Implemented the hybrid offline synchronization engine using transactional outbox
 - Recommended first action: Implement `adapters/github/` and `ecb/exchange/` artifact export/import + tests.
 
 ## 14. Final assessment
-COMPLETE — All M4 acceptance criteria pass on dual-SQLite fault-injection tests (`ruff=0`, `mypy=0`, `45 passed`). Live PostgreSQL sync remains `NOT RUN` and is explicitly documented.
+COMPLETE — All M4 acceptance criteria pass on both dual-SQLite and live SQLite->PostgreSQL 16 synchronization tests (`ruff=0`, `mypy=0`).
+
+## 15. Post-Milestone Validation Addendum (2026-12-25T19:20:33Z)
+- **Live SQLite -> PostgreSQL 16 sync verified (`tests/integration/test_postgres_live.py`):**
+  - 7 outbox events synced cleanly (`acknowledged=7`, `conflicts=0`, `dead_lettered=0`).
+  - Duplicate event replay to live PostgreSQL returned `DUPLICATE` with zero side effects.
+  - `SYNC_INGEST` audit rows confirmed on PostgreSQL.
+- **Live PostgreSQL backup & restore verified:** `pg_dump --format=custom` + `pg_restore --clean --if-exists` succeeded (`PG_BACKUP_RESTORE_EXIT=0`), preserving `project_count=2`, `decision_count=1`, `audit_count=7`.
+- **Defects found & fixed during code audit:**
+  - `CloudInboxProcessor.ingest()` did not record an `audit_events` row (`OperationType.SYNC_INGEST`) on ingested cloud mutations; fixed so every ingested `ACKNOWLEDGED`/`CONFLICT` mutation is audited atomically.
+  - Stale historical `CONTEXT_RECORD` events (`dto_ctx.revision < latest.revision`) could previously be inserted with `is_latest=True`; fixed to set `is_latest=False` for stale historical arrivals.
+- **Note on Docker Desktop vs WSL Podman:** Docker Desktop daemon could not be started because `com.docker.service` requires elevated Administrator privileges (`Cannot open com.docker.service`). Live PostgreSQL 16 (`docker.io/library/postgres:16-alpine`) was run via rootless Podman 5.4.2 inside WSL Debian and cleaned up afterward.
+- **Verified commits:** M4 baseline commit `ae2a92f`; validation fixes committed in the follow-up validation commit on `main`.

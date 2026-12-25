@@ -97,4 +97,9 @@ Exposed the tested M1 application services through a typed FastAPI HTTP API and 
 - Recommended first action: Implement safe non-destructive Antigravity config merger and workspace resolution service/tools.
 
 ## 14. Final assessment
-COMPLETE — All M2 acceptance criteria pass with executed verification (`ruff=0`, `mypy=0`, `36 passed in 7.69s`).
+COMPLETE — All M2 acceptance criteria pass with executed verification (`ruff=0`, `mypy=0`, full suite verified).
+
+## 15. Post-Milestone Validation Addendum (2026-12-25T19:20:33Z)
+- **Chunked body-size hardening fixed:** `apps/api/app.py` `ECBAuthAndLoggingMiddleware` now wraps `receive` with a byte-counting `_bounded_receive()` guard so chunked requests without `Content-Length` cannot bypass `ECB_REQUEST_MAX_BYTES` (returns HTTP `413`).
+- **Live stdio MCP probe against configured entry:** Discovered all **33 tools** and resource `ecb://projects`; invoked `project_list` (`2.408 ms`, `isError=False`) and `sync_status` (`0.466 ms`, `isError=False`).
+- **Verified commits:** M2 baseline commit `573313e`; validation hardening committed in the follow-up validation commit on `main`.

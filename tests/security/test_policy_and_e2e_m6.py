@@ -361,9 +361,52 @@ def test_http_rate_limiting_and_admin_revocation(
             assert r_limited.json()["error"]["code"] == "RATE_LIMITED"
 
             # Admin revokes user via API; non-admin cannot revoke
+            r_forbidden = client.post("/api/v1/admin/credentials/adm-rl/revoke", headers=h_user)
+            assert r_forbidden.status_code == 429 or r_forbidden.status_code == 403
             r_rev = client.post("/api/v1/admin/credentials/usr-rl/revoke", headers=h_admin)
             assert r_rev.status_code == 200
             assert r_rev.json()["is_revoked"] is True
+
+            # Verify READER caller cannot mutate DRAFT spec or decision or bind workspace
+            reader = CallerContext(
+                client_id="ro-audit",
+                origin="test",
+                roles=frozenset({Role.READER}),
+                allowed_project_ids=frozenset(),
+            )
+            proj = container.projects.register(
+                admin_caller, ProjectCreate(slug="ro-guard", name="RO Guard")
+            )
+            spec = container.specs.create(
+                admin_caller,
+                SpecificationCreate(
+                    project_id=proj.id, key="SPEC-RO", title="Draft", body="Original"
+                ),
+            )
+            dec = container.decisions.create(
+                admin_caller,
+                DecisionCreate(
+                    project_id=proj.id, key="ADR-RO", title="Draft", rationale="Original"
+                ),
+            )
+            scoped_reader = reader.with_project(proj.id)
+            from ecb.domain.models import DecisionUpdate, SpecificationUpdate, WorkspaceCreate
+
+            with pytest.raises(PolicyDeniedError):
+                container.specs.update(
+                    scoped_reader, spec.id, SpecificationUpdate(expected_revision=1, body="Hack")
+                )
+            with pytest.raises(PolicyDeniedError):
+                container.decisions.update(
+                    scoped_reader,
+                    dec.id,
+                    DecisionUpdate(expected_revision=1, rationale="Hack"),
+                )
+            with pytest.raises(PolicyDeniedError):
+                container.projects.register_workspace(
+                    scoped_reader,
+                    WorkspaceCreate(project_id=proj.id, name="ro-ws", local_path="D:/ro/hack"),
+                )
     finally:
         container.close()
 

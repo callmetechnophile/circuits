@@ -42,6 +42,7 @@ from ecb.events import compute_payload_hash
 from ecb.logging import log_event, redact_string
 from ecb.repositories.interfaces import UnitOfWork
 from ecb.security.context import CallerContext
+from ecb.services._common import record_mutation
 
 _logger = logging.getLogger("ecb.sync")
 
@@ -173,6 +174,24 @@ class CloudInboxProcessor:
                     processed_at=now,
                 )
                 uow.session.add(inbox_row)  # type: ignore[attr-defined]
+                if result.outcome in (IngestOutcome.ACKNOWLEDGED, IngestOutcome.CONFLICT):
+                    record_mutation(
+                        uow,
+                        caller,
+                        project_id=envelope.project_id,
+                        entity_type=envelope.entity_type,
+                        entity_id=envelope.entity_id,
+                        operation=OperationType.SYNC_INGEST,
+                        entity_revision=envelope.entity_revision,
+                        provenance={
+                            "event_id": envelope.event_id,
+                            "origin_client_id": envelope.origin_client_id,
+                            "source_operation": envelope.operation.value,
+                            "ingest_outcome": result.outcome.value,
+                            "conflict_id": result.conflict_id,
+                        },
+                        emit_outbox=False,
+                    )
             uow.commit()
 
         log_event(
@@ -306,6 +325,9 @@ class CloudInboxProcessor:
                 )
             if latest is not None and dto_ctx.revision > latest.revision:
                 uow.context.mark_not_latest(latest.id)
+            elif latest is not None and dto_ctx.revision < latest.revision:
+                # Stale historical revision must not displace the current latest marker.
+                dto_ctx = dto_ctx.model_copy(update={"is_latest": False})
             uow.context.create(dto_ctx)
             return IngestResult(envelope.event_id, IngestOutcome.ACKNOWLEDGED, "Context synced.")
 

@@ -79,4 +79,9 @@ Implemented the repository-backed GitHub and ChatGPT-compatible artifact exchang
 - Recommended first action: Implement `ecb/policies/engine.py`, `ecb/services/coordination_service.py`, rate limiting middleware, deployment Dockerfile, ops docs, and M6 E2E + benchmark tests.
 
 ## 14. Final assessment
-COMPLETE — All M5 acceptance criteria pass with verified evidence (`ruff=0`, `mypy=0`, `47 passed in 10.66s`). Live remote GitHub writes are intentionally untested without explicit opt-in credentials.
+COMPLETE — All M5 acceptance criteria pass with verified evidence (`ruff=0`, `mypy=0`). Live remote GitHub writes remain intentionally untested without explicit opt-in credentials.
+
+## 15. Post-Milestone Validation Addendum (2026-12-25T19:20:33Z)
+- **Cross-platform determinism fix:** `LocalArtifactMirror.write()` in `ecb/exchange/artifacts.py` now writes with explicit `newline="\n"` so exported Markdown artifacts have identical LF line endings across Windows and Linux.
+- **Re-verified:** `tests/integration/test_exchange_m5.py` passed cleanly within the 51-test SQLite suite (`ruff=0`, `mypy=0`).
+- **Verified commits:** M5 baseline commit `f6de3ec`; validation fix committed in the follow-up validation commit on `main`.

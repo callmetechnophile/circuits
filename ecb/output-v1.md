@@ -108,4 +108,16 @@ Implemented the foundational ECB V0.1 domain model, Pydantic boundary schemas, e
 - Recommended first action: Implement `apps/api/` and `apps/mcp/` keeping handlers thin and propagating authenticated `CallerContext` via `contextvars`.
 
 ## 14. Final assessment
-COMPLETE — All M1 acceptance criteria pass on SQLite with full automated verification (`32 passed`, `ruff` clean, `mypy` clean). Live PostgreSQL verification remains `NOT RUN` and is explicitly documented.
+COMPLETE — All M1 acceptance criteria pass on both SQLite and live PostgreSQL 16 (`ruff=0`, `mypy=0`, full suite verified).
+
+## 15. Post-Milestone Validation Addendum (2026-12-25T19:20:33Z)
+- **Live PostgreSQL 16 verified (via WSL Podman `docker.io/library/postgres:16-alpine` on `127.0.0.1:54329`):**
+  - `tests/integration/test_postgres_live.py::test_postgres_migrations_fts_immutability_and_sqlite_sync`: **PASS** (1 passed in 2.20s).
+  - Alembic `0001_initial_schema` upgraded cleanly on PostgreSQL 16 and ran idempotently a second time. All 15 ECB tables + `alembic_version` confirmed.
+  - Native PostgreSQL `to_tsvector`/`plainto_tsquery` full-text search returned expected matches; measured cloud **p95 = 9.334 ms** (target `< 1000 ms`).
+  - Cross-project isolation and frozen decision immutability verified on live PostgreSQL.
+- **Defect found & fixed:**
+  - `migrations/env.py` did not create the parent directory (`.ecb/`) when invoked directly via `alembic upgrade head` on a fresh SQLite checkout (`sqlite3.OperationalError: unable to open database file`). Added `_ensure_sqlite_dir()` and verified `.\.venv\Scripts\alembic.exe upgrade head` exits `0`.
+  - `ProjectService.register_workspace()` now enforces `enforce_policy()`.
+  - `SpecificationService.update()` and `DecisionService.update()` now enforce `enforce_policy()` (raising `ImmutableRecordError` on frozen records and `PolicyDeniedError` on `READER` draft mutations).
+- **Verified commits:** M1 baseline commit `98ae476`; validation fixes committed in the follow-up validation commit on `main`.
