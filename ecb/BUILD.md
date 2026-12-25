@@ -59,6 +59,15 @@ These are baseline constraints. Do not silently replace them.
 | Event transport | Transactional outbox/inbox using database persistence |
 | Cloud deployment | Container-compatible; provider-neutral initially |
 
+### 2.0.1 Architecture Revision — SurrealDB Cloud Persistence (`feature/ecb-surrealdb-v0.1`)
+
+On branch `feature/ecb-surrealdb-v0.1`, the cloud database backend is revised to support **SurrealDB** as the native cloud persistence layer via the official `surrealdb` Python SDK (`>=2.0,<3`), configured with `ECB_CLOUD_DATABASE_BACKEND=surrealdb`.
+
+- **Unchanged frozen decisions:** Python, FastAPI, official Python MCP SDK (33 tool contracts), Pydantic, SQLite for local offline nodes, Git/GitHub authority, stdio/Streamable HTTP transports, deterministic policy engine, frozen decision immutability, zero shell execution, and transactional outbox/inbox semantics.
+- **SurrealDB persistence boundary:** Native adapter under `adapters/surrealdb/` (not forced through SQLAlchemy/Alembic) implementing all 15 entities, explicit `UNIQUE`/lookup indexes, BM25 English full-text search, and atomic multi-statement `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;` Unit of Work.
+- **SurrealDB MCP boundary:** Any external SurrealDB MCP server is strictly optional for administration/verification and is **never** used as ECB's application database driver.
+- **Rollback preservation:** The existing PostgreSQL adapter (`adapters/postgres/`, `migrations/`) remains intact (`ECB_CLOUD_DATABASE_BACKEND=postgresql`) until production cutover and rollback validation are signed off. See [`ecb/migration-surrealdb-report.md`](migration-surrealdb-report.md).
+
 ## 2.1 Authority and integrity rules
 
 Autonomous does not mean unrestricted.

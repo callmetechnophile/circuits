@@ -24,8 +24,17 @@ All project-owned records are scoped to a `project_id`, use UUID4 string identif
 
 ## Search Strategy
 
-- **PostgreSQL (cloud node):** Native full-text search using `to_tsvector('english', ...)` and `plainto_tsquery('english', ...)`, ranked by `ts_rank(...)`.
+- **SurrealDB (primary cloud backend on `feature/ecb-surrealdb-v0.1`):** Native BM25 full-text search using English analyzer `ecb_en` (`TOKENIZERS blank, class, punct FILTERS lowercase, snowball(english)`) across `title`, `content`, and `key` fields on `context_records`, sorted deterministically by `ORDER BY _score DESC, created_at DESC, entity_id ASC`. Multi-token queries first run full-phrase BM25; if empty, a bounded tokenized OR BM25 fallback runs (and finally a parameterized lowercase substring fallback for non-stemmed/punctuation queries).
+- **PostgreSQL (legacy / rollback cloud node):** Native full-text search using `to_tsvector('english', ...)` and `plainto_tsquery('english', ...)`, ranked by `ts_rank(...)`.
 - **SQLite (local node):** FTS5 virtual table `context_records_fts` ranked by `bm25(...)` with parameterized prefix-matched tokens and automatic fallback to case-insensitive `LIKE` if FTS5 is unavailable or the query contains punctuation only.
+
+## SurrealDB Schema Mapping Notes
+
+All 15 tables are defined idempotently as `SCHEMALESS` in `adapters/surrealdb/schema.py` with explicit `UNIQUE` and lookup indexes mirroring `0001_initial_schema.py`:
+
+- Because SurrealDB reserves `id` as `RecordID(table, key)`, domain UUIDs are stored both as the record ID and as `entity_id` (with `audit_id` on `audit_events`, `conflict_id` on `sync_conflicts`, and `event_id` on `sync_events`/`sync_inbox`).
+- SurrealDB stores Python `None` as `NONE` and omits null keys on readback. Repository mappers handle missing optional keys explicitly via `.get(...)`, and migration checksums normalize `None` recursively.
+- UTC timestamps are stored as canonical ISO-8601 UTC strings (`+00:00`).
 
 ## Lifecycle State Machine
 
@@ -36,4 +45,6 @@ Valid states: `DRAFT`, `PROPOSED`, `APPROVED`, `FROZEN`, `SUPERSEDED`, `REJECTED
 
 ## Migrations
 
-Schema management uses Alembic (`alembic.ini`, `migrations/env.py`, `migrations/versions/0001_initial_schema.py`) with `render_as_batch=True` so migrations work identically on SQLite and PostgreSQL.
+- **SQLite & PostgreSQL:** Schema management uses Alembic (`alembic.ini`, `migrations/env.py`, `migrations/versions/0001_initial_schema.py`) with `render_as_batch=True`.
+- **SurrealDB:** Schema DDL (tables, indexes, BM25 analyzer) is applied idempotently by `apply_surrealdb_schema()` on startup using `IF NOT EXISTS` / `OVERWRITE`.
+- **PostgreSQL -> SurrealDB Data Migration:** Repeatable, read-only-source migration utility in `adapters/surrealdb/migrator.py` and `scripts/migrate_pg_to_surreal.py` (default `--dry-run`, idempotent `--apply`, canonical SHA-256 verification).

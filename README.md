@@ -108,6 +108,7 @@ Until those gates are met, capabilities described in this README remain **propos
 
 This repository now also contains the **ECB V0.1** implementation under `ecb/`, `adapters/`, `apps/`, `contracts/`, `migrations/`, `scripts/`, `deployment/`, and `tests/`, built sequentially from [`ecb/BUILD.md`](ecb/BUILD.md).
 
+- **Architecture:** [`docs/architecture.md`](docs/architecture.md) (local SQLite + SurrealDB cloud on `feature/ecb-surrealdb-v0.1`, PostgreSQL retained for rollback)
 - **Data model & setup:** [`docs/data-model.md`](docs/data-model.md), [`docs/setup.md`](docs/setup.md)
 - **MCP server & HTTP API:** [`docs/mcp-and-api.md`](docs/mcp-and-api.md) (33 MCP tools via official `mcp==1.30.0` `FastMCP` over `stdio` and Streamable HTTP `/mcp`)
 - **Antigravity integration:** [`docs/antigravity-integration.md`](docs/antigravity-integration.md)
@@ -115,4 +116,5 @@ This repository now also contains the **ECB V0.1** implementation under `ecb/`, 
 - **GitHub / ChatGPT fallback exchange:** [`docs/github-and-chatgpt-exchange.md`](docs/github-and-chatgpt-exchange.md)
 - **Operations & readiness:** [`docs/operations.md`](docs/operations.md)
 - **Milestone evidence reports:** [`ecb/output-v1.md`](ecb/output-v1.md) through [`ecb/output-v6.md`](ecb/output-v6.md)
+- **SurrealDB migration report:** [`ecb/migration-surrealdb-report.md`](ecb/migration-surrealdb-report.md)
 
