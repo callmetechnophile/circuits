@@ -1,0 +1,3 @@
+# Rust M3 — Antigravity integration
+
+Read `BUILD.md` and all prior outputs; verify actual implementation. Implement documented local MCP stdio launch/configuration and optional remote configuration only where supported by M2. Provide a non-destructive setup utility: inspect existing Antigravity configuration, preserve unrelated entries, back up before changes, and never overwrite user configuration silently. Test two isolated projects and read/write flows through a real test client. Clearly mark any UI behavior not verified. Do not claim universal ChatGPT custom-MCP support. Record in `output/output-v3.md`; stop after M3.
