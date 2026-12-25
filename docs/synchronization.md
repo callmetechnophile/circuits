@@ -46,11 +46,13 @@ To restore, stop any running ECB MCP/API process, verify the backup passes `PRAG
 
 ### SurrealDB Backup & Restore (Cloud Node)
 
+> **Important (SurrealDB 2.7.0):** Always pass an explicit **file path** to `surreal export` and `surreal import`. Passing `-` to `surreal export` under `podman exec` / merged stdout+stderr can append ANSI `INFO` log lines to the end of the `.surql` file and break `surreal import`.
+
 ```bash
 surreal export --endpoint "$ECB_SURREALDB_URL" --user "$ECB_SURREALDB_USERNAME" --pass "$ECB_SURREALDB_PASSWORD" \
-  --ns "$ECB_SURREALDB_NAMESPACE" --db "$ECB_SURREALDB_DATABASE" ecb_cloud_backup.surql
+  --ns "$ECB_SURREALDB_NAMESPACE" --db "$ECB_SURREALDB_DATABASE" /data/ecb_cloud_backup.surql
 surreal import --endpoint "$ECB_SURREALDB_URL" --user "$ECB_SURREALDB_USERNAME" --pass "$ECB_SURREALDB_PASSWORD" \
-  --ns "$ECB_SURREALDB_NAMESPACE" --db "$ECB_SURREALDB_DATABASE" ecb_cloud_backup.surql
+  --ns "$ECB_SURREALDB_NAMESPACE" --db "$ECB_SURREALDB_DATABASE" /data/ecb_cloud_backup.surql
 ```
 
 ### PostgreSQL Backup & Restore (Legacy / Rollback Cloud Node)

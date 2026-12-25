@@ -107,26 +107,78 @@ Executed read-only against `ecb-pg-cloud` (`127.0.0.1:54329/ecb_cloud`) into dis
 | SurrealDB cloud connection verified | PASS | Live `surrealdb-2.7.0` via `surrealdb==2.0.0` WebSocket RPC; `/ready` returned `{"backend": "surrealdb"}` |
 | All 15 entity types supported | PASS | `test_all_15_entities_and_unique_constraints` + `test_full_15_table_migration_dry_run_apply_idempotent_and_checksums` |
 | All existing 33 MCP tools retain behavior | PASS | `test_fastapi_and_33_mcp_tools_over_surrealdb` verified count `== 33` and invocation over SurrealDB |
-| Project isolation verified | PASS | `test_bm25_search_ranking_isolation_and_benchmark` + `test_fastapi_and_33_mcp_tools_over_surrealdb` (401/403/revocation) |
+| Project isolation verified | PASS | `test_bm25_search_ranking_isolation_and_benchmark` + `test_fastapi_and_33_mcp_tools_over_surrealdb` + 10k `ZIRCONIUM_ISOLATION_TOKEN` check (`no_cross_project_leak: true` on 10/10 queries) |
 | Audit and outbox atomicity verified | PASS | `test_atomic_transaction_rollback_on_audit_and_outbox` verified full rollback on unique conflict |
 | Idempotent inbox processing verified | PASS | `test_sqlite_to_surrealdb_sync_idempotency_retry_conflict_and_reconnect` (`DUPLICATE`, zero extra audit rows) |
-| Frozen decision immutability verified | PASS | `test_frozen_immutability_supersession_and_concurrent_revision` (`ImmutableRecordError`) |
+| Frozen decision immutability verified | PASS | `test_frozen_immutability_supersession_and_concurrent_revision` + post-restart + post-restore (`ImmutableRecordError`) |
 | Explicit supersession verified | PASS | Prior decision preserved as `SUPERSEDED` with `superseded_by_id`; new decision linked via `supersedes_id` |
 | Retry and conflict handling verified | PASS | `_FailingTransport` retained 4 `RETRYING` events; stale revision created `OPEN` conflict then `RESOLVED` |
-| PostgreSQL migration utility tested | PASS | Live PG 16 `ecb_cloud` -> SurrealDB `ecb_migrated` dry-run, apply, and idempotent re-run all `ok: true` |
-| Data integrity checksums verified | PASS | 15/15 tables `checksum_match: true` (both live PG 16 and 15-table SQLite fixture) |
-| Existing test suite passes | PASS | 65/66 passed in full run + fixed M2 monkeypatch test verified green |
+| PostgreSQL migration utility tested | PASS | Live PG 16 `ecb_cloud` -> SurrealDB `ecb_migrated` and persistent `ecb_persist` (dry-run, apply, idempotent re-run all `ok: true`) |
+| Data integrity checksums verified | PASS | 15/15 tables `checksum_match: true` (live PG 16 -> memory, PG 16 -> RocksDB, post-restart, post-restore) |
+| Existing test suite passes | PASS | 65 passed, 1 skipped (`test_postgres_live.py`, which passed 1/1 in prior PG-active run) against persistent RocksDB SurrealDB |
 | New SurrealDB integration tests pass | PASS | 14/14 passed in `test_surrealdb_adapter.py`, `test_surrealdb_live.py`, `test_pg_to_surreal_migration.py` |
 | Documentation and migration report complete | PASS | Updated `BUILD.md`, `docs/*.md`, `.env.example`, `README.md`, and this report |
-| Disk-backed SurrealDB server restart persistence | NOT RUN | Tested against in-memory SurrealDB 2.7.0 container; client disconnect/reconnect passed, durable disk restart not yet run |
-| Managed SurrealDB Cloud (`bwb`) cutover | NOT RUN | Intentionally avoided modifying user's existing `bwb` cloud instance |
+| Disk-backed SurrealDB server restart persistence | PASS | `ecb-surreal-persist` (`rocksdb:///data/ecb.db`, volume `ecb-surreal-persist-vol`) stopped/removed/restarted; 86/86 records, 15/15 table checksums matched identically (`mismatches: []`) |
+| 10,000+ record synthetic BM25 benchmark | PASS | 10,163 total records (10,000 `context_records`), pre/post-restart latency & quality measured (`MRR=1.0`, `Recall@5=0.95`, `Precision@5=0.32` / max theoretical `0.34`) |
+| Backup & restore (`surreal export` / `surreal import`) | PASS | Clean 61 KB file export from `ecb_persist` -> imported into isolated `ecb-surreal-restore` (`ecb_restored_clean`); 86/86 records, 15/15 checksums matched, original untouched |
+| Secrets & credentials audit | PASS | `git grep` secret scan clean (`NO_HARDCODED_SECRETS_FOUND`); `.ecb/` gitignored |
+| Remote TLS (`wss://`) verification | NOT RUN | Blocked: no dedicated non-`bwb` TLS cloud endpoint provisioned; existing `bwb` instance was intentionally left untouched |
+| Managed SurrealDB Cloud (`bwb`) cutover | NOT RUN | Requires explicit user approval and dedicated target endpoint |
 
 ---
 
-## 6. Remaining Limitations & Security Advisory
+## 6. Pre-Production Validation (Phases 1–5)
 
-1. **In-memory test container:** Client close/reconnect recovery passed, but full server process restart with durable disk persistence (`rocksdb://` or `surrealkv://`) was **NOT RUN**.
-2. **Managed cloud instance cutover:** Production deployment to SurrealDB Cloud (`bwb` or a dedicated new instance) and TLS (`wss://`) verification remain **NOT RUN**.
-3. **Production-scale benchmark:** Current BM25 latency (`4.070 ms` p95) was measured on ~12 records in memory; benchmark at realistic multi-thousand-record scale on persistent storage before making capacity claims.
-4. **Rollback trigger:** Keep `adapters/postgres/` and `migrations/` until production cutover and backup/restore drills pass on persistent SurrealDB.
-5. **Security advisory (from earlier session):** Consider rotating the third-party `surrealdb` MCP bearer token if not already rotated after the earlier CLI redaction fix. No secret was ever committed or printed in this migration.
+### Hardware & Environment
+- **Host:** Windows 11 Pro (`10.0.29728`), AMD Ryzen 7 250 w/ Radeon 780M Graphics (8 cores / 16 logical), `23.3 GB` RAM.
+- **WSL Debian (Podman 5.4.2):** 16 vCPU, `11 GiB` RAM, `3.0 GiB` swap.
+- **SurrealDB Server:** `surrealdb-2.7.0` (`docker.io/surrealdb/surrealdb:v2`), storage engine `rocksdb:///data/ecb.db` mounted on Podman named volume `ecb-surreal-persist-vol` (`UID 65532:65532`).
+
+### Phase 1 — Persistent RocksDB Migration & Server Restart Durability
+- Migrated live PostgreSQL 16 (`ecb_cloud`, `127.0.0.1:54329`) -> `ecb_persist`/`ecb_persist` on `ecb-surreal-persist` (`127.0.0.1:8010`): `ok: true`, `37` migrated rows, `15/15` checksum matches (`.ecb/persist_migration_apply.json`).
+- Seeded full 15-table durability project (`durability-verify`) covering frozen spec, superseded decision lineage (`dec_v1` -> `dec_v2`), workspace, context record, handoff referencing spec/decision, report, test run, experiment, sync event, open conflict, credentials, and memberships (`.ecb/phase1_pre_restart.json`, **86 total records**).
+- Stopped and destroyed the `ecb-surreal-persist` container while retaining `ecb-surreal-persist-vol`, then started a fresh container mounting the same volume.
+- Post-restart verification (`.ecb/phase1_post_restart.json`): `ok: true`, `mismatches: []`, `86/86` records across all 15 tables with identical SHA-256 checksums, `frozen_immutability: true`, `supersession_lineage: true`, `handoff_relationships: true`, `bm25_search_hit: true`, `project_isolation: true`, `audit_count_project: 17`, `open_conflict_preserved: true`.
+- **Operational note:** SurrealDB `2.7.0` container runs as UID `65532`; fresh Podman volumes must be owned/writable by `65532:65532` for `rocksdb://`.
+- **Remote `wss://` TLS:** `NOT RUN` (no dedicated remote TLS endpoint available; `bwb` was not touched; SurrealDB MCP session returned `session not found` on re-probe).
+
+### Phase 2 — 10,000-Record Synthetic BM25 Benchmark (`scripts/benchmark_surrealdb_bm25.py`)
+- **Corpus (`seed=42`, strictly synthetic — NOT production data):** `10,163` total records across 5 projects (`radar-dsp`, `cuprum-runtime`, `circuits-core`, `workline-eda`, `ecb-platform`): `10,000` `context_records`, `20` `specifications`, `20` `decisions`, `5` `handoffs`, `5` `implementation_reports`, `5` `test_runs`, `5` `experiments`, `5` `projects`, `98` `audit_events`.
+- **Indexing throughput (single-threaded, 200-row atomic batches, live BM25 + RocksDB):** `159.974 s` (`62.5 records/s`).
+- **Search latency & quality (10 gold queries × 10 repeats = 100 queries via `ContextService.search`, `k=5`):**
+
+| Run | p50 (ms) | p95 (ms) | p99 (ms) | Mean (ms) | Max (ms) | Precision@5 | Recall@5 | MRR |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Pre-restart (`.ecb/bm25_bench_pre_restart.json`) | `261.546` | `342.041` | `362.224` | `265.596` | `393.667` | `0.3200` | `0.9500` | `1.0000` |
+| Post-restart (`.ecb/bm25_bench_post_restart.json`) | `238.998` | `277.308` | `317.045` | `245.674` | `453.677` | `0.3200` | `0.9500` | `1.0000` |
+
+- **Quality note:** Average relevant gold documents per query is `1.7` out of `5` slots, so the **theoretical maximum** `Precision@5` is `0.3400`; `0.3200` represents zero false positives and 94.1% of max attainable P@5. Only `nl_hypothesis` scored `0.5` recall because `gold/circuits-uncert-1` lacked the literal token `"how"`. `no_cross_project_leak: true` on 10/10 queries (including `ZIRCONIUM_ISOLATION_TOKEN` planted in `radar-dsp`).
+- **Performance root-cause finding (`EXPLAIN`):** SurrealDB `2.7.0` executed `Iterate Table -> MemoryOrderedLimit` (full table scan over 10k rows) for `WHERE project_id = $pid AND is_latest = true AND (title @1@ $q OR content @2@ $q OR key @3@ $q)` instead of probing the BM25 inverted indexes first, explaining the ~239–262 ms p50 latency (vs `7.51 ms` for simple `project_id` + `is_latest` filtering). This is a clear post-V0.1 optimization target (separate per-field BM25 index queries merged in Python or SurrealDB 3.x planner upgrade).
+
+### Phase 3 — Backup & Restore (`surreal export` / `surreal import`)
+- **Critical operational gotcha discovered:** Using `surreal export ... - > file.surql` under `podman exec` appended ANSI `INFO` log lines to stdout, breaking `surreal import` with `Parse error: Invalid token '\x1b'`. Passing an explicit file path (`/data/ecb_persist_export.surql`) produced a clean `61 KB` export. Documented in `docs/synchronization.md`.
+- **Restore verification (`.ecb/phase3_restore_verify.json`):** Imported into a completely separate RocksDB container `ecb-surreal-restore` (`127.0.0.1:8011`, volume `ecb-surreal-restore-vol`, namespace/DB `ecb_restored_clean`).
+  - `86/86` records across 15 tables, `mismatches: []`, exact canonical SHA-256 checksum match.
+  - All ECB checks passed (`frozen_immutability`, `supersession_lineage`, `handoff_relationships`, `bm25_search_hit`, `project_isolation`, `open_conflict_preserved`).
+  - Original `ecb_persist` verified completely untouched afterwards (`ok: true`, `mismatches: []`).
+
+### Phase 4 — Cleanup & Preserved Artifacts
+- Stopped temporary containers cleanly: `ecb-pg-cloud`, `ecb-surreal-test`, `ecb-surreal-persist`, `ecb-surreal-restore`. No temporary FastAPI server remains running (only the two Antigravity `ecb` stdio MCP processes are running).
+- **Preserved persistent volumes:** `ecb-surreal-persist-vol`, `ecb-surreal-restore-vol` (not deleted).
+- **Preserved artifacts under gitignored `.ecb/`:** `ecb_persist_export.surql`, `persist_migration_apply.json`, `pg_to_surreal_*.json`, `phase1_pre_restart.json`, `phase1_post_restart.json`, `phase3_restore_verify.json`, `bm25_bench_pre_restart.json`, `bm25_bench_post_restart.json`.
+
+### Phase 5 — Release-Readiness Assessment
+- **Local/Self-Hosted SurrealDB 2.7.0 Parity:** **READY** (`durability`, `migration integrity`, `backup/restore`, `10k BM25 quality`, `isolation/immutability`, `ruff`, `mypy`, `65 passed / 1 skipped`).
+- **Two known non-blocking caveats before production cutover:**
+  1. `wss://` remote TLS connectivity was **NOT RUN** (no dedicated non-`bwb` cloud endpoint available).
+  2. Multi-field BM25 query latency on 10k rows is ~239 ms p50 due to SurrealDB `2.7.0` falling back to `Iterate Table` when `OR` spans 3 BM25 indexes.
+- **Branch status:** Kept on `feature/ecb-surrealdb-v0.1` (not merged to `main` and no production cloud cutover executed) pending user review of the `wss://` gap and explicit approval.
+
+---
+
+## 7. Remaining Limitations & Security Advisory
+
+1. **Remote `wss://` TLS & managed cloud cutover:** `NOT RUN` (no dedicated non-`bwb` TLS endpoint configured; `bwb` left untouched).
+2. **BM25 multi-field planner scan:** ~239–262 ms p50 at 10k synthetic docs due to `Iterate Table`; optimize via per-field BM25 union or SurrealDB 3.x if sub-50 ms p95 is required at ≥10k scale.
+3. **Rollback trigger:** Keep `adapters/postgres/` and `migrations/` until production cutover and cloud backup/restore drills pass on the target TLS endpoint.
+4. **Security advisory (from earlier session):** Consider rotating the third-party `surrealdb` MCP bearer token if not already rotated after the earlier CLI redaction fix. No secret was ever committed or printed in this validation.
