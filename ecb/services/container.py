@@ -1,0 +1,70 @@
+"""Dependency wiring container for ECB application services."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import cast
+
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from adapters.persistence.database import create_session_factory
+from adapters.persistence.uow import SqlAlchemyUnitOfWork, make_uow_factory
+from adapters.postgres import init_postgres_database
+from adapters.sqlite import init_sqlite_database
+from ecb.config import Settings
+from ecb.repositories.interfaces import UnitOfWork
+from ecb.security.auth_service import AuthService
+from ecb.services.audit_service import AuditService
+from ecb.services.context_service import ContextService
+from ecb.services.decision_service import DecisionService
+from ecb.services.project_service import ProjectService
+from ecb.services.spec_service import SpecificationService
+
+
+@dataclass(slots=True)
+class ServiceContainer:
+    """Holds engine, session factory, and all wired application services."""
+
+    settings: Settings
+    engine: Engine
+    session_factory: sessionmaker[Session]
+    projects: ProjectService
+    context: ContextService
+    specs: SpecificationService
+    decisions: DecisionService
+    audit: AuditService
+    auth: AuthService
+
+    def uow(self) -> SqlAlchemyUnitOfWork:
+        return SqlAlchemyUnitOfWork(self.session_factory)
+
+    def close(self) -> None:
+        self.engine.dispose()
+
+
+def build_container(settings: Settings, *, engine: Engine | None = None) -> ServiceContainer:
+    """Build a ServiceContainer, running migrations automatically if engine is not supplied."""
+    if engine is None:
+        if settings.is_sqlite:
+            engine = init_sqlite_database(settings.database_url)
+        elif settings.is_postgres:
+            engine = init_postgres_database(settings.database_url)
+        else:
+            raise ValueError(f"Unsupported database URL scheme: {settings.database_url}")
+
+    sf = create_session_factory(engine)
+    uow_factory = cast(Callable[[], UnitOfWork], make_uow_factory(sf))
+
+    return ServiceContainer(
+        settings=settings,
+        engine=engine,
+        session_factory=sf,
+        projects=ProjectService(uow_factory),
+        context=ContextService(uow_factory),
+        specs=SpecificationService(uow_factory),
+        decisions=DecisionService(uow_factory),
+        audit=AuditService(uow_factory),
+        auth=AuthService(uow_factory),
+    )
