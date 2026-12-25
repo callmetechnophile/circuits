@@ -119,3 +119,4 @@ COMPLETE — ECB V0.1 meets all M6 and `BUILD.md` V0.1 deliverables with verifie
   - Live GitHub push/PR & ChatGPT workspace integration: `NOT RUN` (mocked tests pass).
   - Advisory: Rotate the `surrealdb` MCP bearer token if desired, since the pre-fix config script echoed `merged_config` to local task output.
 - **Branch safety:** `origin/feature/ecb-rust-v0.1` was not modified.
+- **Live Cloud HTTP Sync follow-up (2026-12-25T20:03Z):** See `ecb/output-v4.md` Section 16 for live FastAPI (`http://127.0.0.1:8000`) + PostgreSQL 16 (`127.0.0.1:54329`) HTTP sync verification: all 9 real `ecb-e2e-validation` outbox events acknowledged (`626.713 ms`), duplicate replay returned `DUPLICATE`, auth/cross-project returned `401`/`403`, retry+backoff recovered cleanly, conflict detection+resolution succeeded, and local SQLite vs cloud PostgreSQL parity verified (`LOCAL_AUDIT_COUNT=9`, `CLOUD_AUDIT_COUNT=11`, `CLOUD_INBOX_COUNT=10`).

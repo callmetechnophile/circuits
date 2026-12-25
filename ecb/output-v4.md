@@ -100,4 +100,28 @@ COMPLETE — All M4 acceptance criteria pass on both dual-SQLite and live SQLite
   - `CloudInboxProcessor.ingest()` did not record an `audit_events` row (`OperationType.SYNC_INGEST`) on ingested cloud mutations; fixed so every ingested `ACKNOWLEDGED`/`CONFLICT` mutation is audited atomically.
   - Stale historical `CONTEXT_RECORD` events (`dto_ctx.revision < latest.revision`) could previously be inserted with `is_latest=True`; fixed to set `is_latest=False` for stale historical arrivals.
 - **Note on Docker Desktop vs WSL Podman:** Docker Desktop daemon could not be started because `com.docker.service` requires elevated Administrator privileges (`Cannot open com.docker.service`). Live PostgreSQL 16 (`docker.io/library/postgres:16-alpine`) was run via rootless Podman 5.4.2 inside WSL Debian and cleaned up afterward.
-- **Verified commits:** M4 baseline commit `ae2a92f`; validation fixes committed in the follow-up validation commit on `main`.
+- **Verified commits:** M4 baseline commit `ae2a92f`; validation fixes committed in `b56422e` on `main`.
+
+## 16. Live Cloud HTTP Synchronization Validation (2026-12-25T20:03Z)
+- **Cloud infrastructure started:**
+  - PostgreSQL 16 (`docker.io/library/postgres:16-alpine`, WSL rootless Podman daemon) on `127.0.0.1:54329` (`PG_READY attempt=2`).
+  - Alembic `0001_initial_schema` upgraded cleanly on PostgreSQL 16 (16 tables including `alembic_version`).
+  - Per-client credentials issued (`sync-local-admin`, `restricted-other`); plaintext stored strictly in gitignored `.ecb/cloud_secrets.json` (never printed or committed).
+  - FastAPI cloud API (`python -m apps.api.main`, `ECB_NODE_MODE=cloud`, `ECB_AUTH_ENABLED=true`) running on `http://127.0.0.1:8000` (`GET /health` -> `200`, `GET /ready` -> `200`, `database: ok`).
+- **Live HTTP sync of the 9 pending outbox events (`ecb-e2e-validation`, `feada589-1cf0-4592-bd7c-1cae582c6345`):**
+  - `HttpCloudTransport` -> `POST /api/v1/sync/ingest`: `attempted=9`, `acknowledged=9`, `duplicates=0`, `conflicts=0`, `retried=0`, `dead_lettered=0`, `out_of_order=0`, `duration_ms=626.713`, `errors=[]`.
+  - Live registered MCP `ecb/sync_status`: `PENDING=0`, `IN_FLIGHT=0`, `ACKNOWLEDGED=9`, `RETRYING=0`, `DEAD_LETTER=0`, `CONFLICT=0`, `open_conflicts=0`, `failures=[]`.
+- **Additional live HTTP security & fault tests:**
+  - Missing/invalid Bearer token: HTTP `401` / `401`.
+  - Restricted client cross-project `GET /api/v1/projects/{id}` and `POST /api/v1/sync/ingest`: HTTP `403` / `403`.
+  - Duplicate event replay over real HTTP: `DUPLICATE` (`Event already processed (idempotent duplicate).`).
+  - Temporary API unavailability (disposable SQLite DB -> closed port `19999`, `base_backoff_s=10.0`): `RETRY_DOWN` (`attempted=1, retried=1, ack=0`), `RETRY_BACKOFF_SKIPPED` (`attempted=0`), `RETRY_RECOVERED` (`attempted=1, ack=1`).
+  - Tampered update on superseded/frozen decision `f070a039-4fe5-4315-8a6c-d922f37179f1`: `CONFLICT` (`821760e1-2b07-4d82-9e8b-252b5d51feba`), original decision in PostgreSQL untouched, resolved via `POST /api/v1/conflicts/{id}/resolve` (`200 RESOLVED`).
+- **Local SQLite vs Cloud PostgreSQL parity:**
+  - `project` (`rev 2`, `is_archived=true`), `specification` (`SPEC-E2E-001`, `APPROVED`, `rev 2`), `decisions` (`f070a039-...` `SUPERSEDED` `rev 3` + `41758c6c-...` `APPROVED` `rev 4` with exact `supersedes_id`/`superseded_by_id`), and `context_record` (`e2e/baseline-note`, `rev 1`, `is_latest=true`) match exactly.
+  - Cloud PostgreSQL native full-text search (`Doppler matched filter`) returned `['0abcc089-9663-4a92-ae84-11c4b3353173']`.
+  - `LOCAL_AUDIT_COUNT=9`, `CLOUD_AUDIT_COUNT=11` (9 local event ingests + 1 conflict ingest + 1 conflict resolve), `CLOUD_INBOX_COUNT=10` (9 original + 1 conflict; duplicate replay added 0 rows).
+- **Limitations / pending external check:**
+  - Opening a separate fresh Antigravity conversation to retrieve `ecb-e2e-validation` requires manual user interaction in a new chat tab.
+  - Docker Desktop Windows service (`com.docker.service`) requires Administrator rights to start; WSL Podman 5.4.2 ran PostgreSQL 16 instead.
+  - Remote TLS reverse proxy and multi-replica shared rate limiting are not deployed in this local loopback validation.
