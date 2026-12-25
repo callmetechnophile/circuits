@@ -278,7 +278,20 @@ def create_app(
                 "Path project_id does not match request body project_id.", code="VALIDATION_ERROR"
             )
         caller = _get_caller(request)
-        return svc.projects.register_workspace(caller, payload).model_dump(mode="json")
+        return svc.workspaces.register(caller, payload).model_dump(mode="json")
+
+    @router.post("/workspaces/resolve")
+    def resolve_workspace(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        ws, proj = svc.workspaces.resolve(
+            caller,
+            local_path=payload.get("local_path"),
+            repo_identity=payload.get("repo_identity"),
+        )
+        return {
+            "workspace": ws.model_dump(mode="json"),
+            "project": proj.model_dump(mode="json"),
+        }
 
     @router.get("/projects/{project_id}/context")
     def list_context(

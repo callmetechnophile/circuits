@@ -21,6 +21,7 @@ from ecb.services.context_service import ContextService
 from ecb.services.decision_service import DecisionService
 from ecb.services.project_service import ProjectService
 from ecb.services.spec_service import SpecificationService
+from ecb.services.workspace_service import WorkspaceService
 
 
 @dataclass(slots=True)
@@ -31,6 +32,7 @@ class ServiceContainer:
     engine: Engine
     session_factory: sessionmaker[Session]
     projects: ProjectService
+    workspaces: WorkspaceService
     context: ContextService
     specs: SpecificationService
     decisions: DecisionService
@@ -56,12 +58,14 @@ def build_container(settings: Settings, *, engine: Engine | None = None) -> Serv
 
     sf = create_session_factory(engine)
     uow_factory = cast(Callable[[], UnitOfWork], make_uow_factory(sf))
+    project_service = ProjectService(uow_factory)
 
     return ServiceContainer(
         settings=settings,
         engine=engine,
         session_factory=sf,
-        projects=ProjectService(uow_factory),
+        projects=project_service,
+        workspaces=WorkspaceService(uow_factory, project_service),
         context=ContextService(uow_factory),
         specs=SpecificationService(uow_factory),
         decisions=DecisionService(uow_factory),

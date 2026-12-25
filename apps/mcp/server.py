@@ -30,6 +30,7 @@ from ecb.domain.models import (
     SpecificationCreate,
     SpecificationSupersede,
     SpecificationTransition,
+    WorkspaceCreate,
     new_uuid,
 )
 from ecb.logging import log_event
@@ -219,7 +220,65 @@ def create_mcp_server(
             _resolve_caller,
             lambda c: _dump(container.projects.update(c, project_id, payload)),
             project_id=project_id,
-        )  # type: ignore[no-any-return]
+        )
+
+    # ------------------------------------------------------------------
+    # Workspace tools (explicit binding & canonical resolution)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def workspace_register(
+        project_id: str,
+        name: str,
+        local_path: str,
+        repo_identity: str | None = None,
+        host_label: str = "local",
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Explicitly bind a local workspace path and/or canonical repo identity to a project."""
+        payload = WorkspaceCreate(
+            project_id=project_id,
+            name=name,
+            local_path=local_path,
+            repo_identity=repo_identity,
+            host_label=host_label,
+            metadata=metadata or {},
+        )
+        return _execute_tool(
+            "workspace_register",
+            _resolve_caller,
+            lambda c: _dump(container.workspaces.register(c, payload)),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def workspace_list(project_id: str | None = None) -> dict[str, Any]:
+        """List registered workspaces accessible to the caller."""
+        return _execute_tool(
+            "workspace_list",
+            _resolve_caller,
+            lambda c: {
+                "workspaces": [
+                    _dump(w) for w in container.workspaces.list_accessible(c, project_id=project_id)
+                ]
+            },
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def workspace_resolve(
+        local_path: str | None = None,
+        repo_identity: str | None = None,
+    ) -> dict[str, Any]:
+        """Resolve a workspace path or canonical repo URL to its bound project."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            ws, proj = container.workspaces.resolve(
+                c, local_path=local_path, repo_identity=repo_identity
+            )
+            return {"workspace": _dump(ws), "project": _dump(proj)}
+
+        return _execute_tool("workspace_resolve", _resolve_caller, _run)  # type: ignore[no-any-return]
 
     # ------------------------------------------------------------------
     # Context tools
