@@ -17,6 +17,7 @@ from ecb.domain.models import (
     utc_now,
 )
 from ecb.domain.state_machine import validate_mutable_in_place, validate_record_transition
+from ecb.policies.engine import enforce_policy
 from ecb.repositories.interfaces import UnitOfWork
 from ecb.security.context import CallerContext
 from ecb.services._common import record_mutation
@@ -32,6 +33,13 @@ class SpecificationService:
         caller.require_project_access(payload.project_id)
         if Role.READER in caller.roles and not caller.is_admin and len(caller.roles) == 1:
             raise AuthorizationError("Read-only clients cannot create specifications.")
+        enforce_policy(
+            caller,
+            entity_type=EntityType.SPECIFICATION,
+            operation=OperationType.CREATE,
+            project_id=payload.project_id,
+            target_state=payload.state,
+        )
         if payload.state not in (RecordState.DRAFT, RecordState.PROPOSED):
             raise AuthorizationError(
                 "Specifications must start in DRAFT or PROPOSED state, "
@@ -166,6 +174,14 @@ class SpecificationService:
             if current is None:
                 raise NotFoundError(f"Specification '{spec_id}' not found.")
             caller.require_project_access(current.project_id)
+            enforce_policy(
+                caller,
+                entity_type=EntityType.SPECIFICATION,
+                operation=OperationType.TRANSITION,
+                project_id=current.project_id,
+                current_state=current.state,
+                target_state=payload.target_state,
+            )
             validate_record_transition(
                 EntityType.SPECIFICATION, current.state, payload.target_state, via_supersede=False
             )
@@ -209,6 +225,14 @@ class SpecificationService:
             if prior is None:
                 raise NotFoundError(f"Specification '{spec_id}' not found.")
             caller.require_project_access(prior.project_id)
+            enforce_policy(
+                caller,
+                entity_type=EntityType.SPECIFICATION,
+                operation=OperationType.SUPERSEDE,
+                project_id=prior.project_id,
+                current_state=prior.state,
+                target_state=payload.new_state,
+            )
             validate_record_transition(
                 EntityType.SPECIFICATION, prior.state, RecordState.SUPERSEDED, via_supersede=True
             )

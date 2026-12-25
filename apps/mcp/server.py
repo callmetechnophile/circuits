@@ -17,7 +17,14 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
-from ecb.domain.enums import ConflictStatus, EntityType, OperationType, RecordState
+from ecb.domain.enums import (
+    ConflictStatus,
+    EntityType,
+    HandoffStatus,
+    OperationType,
+    RecordState,
+    TestStatus,
+)
 from ecb.domain.exceptions import DomainError
 from ecb.domain.models import (
     ContextRecordCreate,
@@ -25,11 +32,16 @@ from ecb.domain.models import (
     DecisionCreate,
     DecisionSupersede,
     DecisionTransition,
+    ExperimentCreate,
+    HandoffCreate,
+    HandoffStatusUpdate,
+    ImplementationReportCreate,
     ProjectCreate,
     ProjectUpdate,
     SpecificationCreate,
     SpecificationSupersede,
     SpecificationTransition,
+    TestRunCreate,
     WorkspaceCreate,
     new_uuid,
 )
@@ -677,6 +689,182 @@ def create_mcp_server(
                     status=ConflictStatus(status),
                 )
             ),
+        )
+
+    # ------------------------------------------------------------------
+    # Coordination, evidence & architecture review tools (M6)
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def handoff_create(
+        project_id: str,
+        title: str,
+        summary: str,
+        target_client: str = "antigravity",
+        spec_ids: list[str] | None = None,
+        decision_ids: list[str] | None = None,
+        acceptance_criteria: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create an implementation handoff inside a project."""
+        payload = HandoffCreate(
+            project_id=project_id,
+            title=title,
+            summary=summary,
+            target_client=target_client,
+            spec_ids=spec_ids or [],
+            decision_ids=decision_ids or [],
+            acceptance_criteria=acceptance_criteria or [],
+            metadata=metadata or {},
+        )
+        return _execute_tool(
+            "handoff_create",
+            _resolve_caller,
+            lambda c: _dump(container.coordination.create_handoff(c, payload)),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def handoff_get(handoff_id: str) -> dict[str, Any]:
+        """Retrieve a handoff by UUID."""
+        return _execute_tool(
+            "handoff_get",
+            _resolve_caller,
+            lambda c: _dump(container.coordination.get_handoff(c, handoff_id)),
+        )
+
+    @mcp.tool()
+    def handoff_status(
+        handoff_id: str,
+        expected_revision: int,
+        status: str,
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Update handoff status using optimistic concurrency and state validation."""
+        payload = HandoffStatusUpdate(
+            expected_revision=expected_revision,
+            status=HandoffStatus(status),
+            note=note,
+        )
+        return _execute_tool(
+            "handoff_status",
+            _resolve_caller,
+            lambda c: _dump(container.coordination.update_handoff_status(c, handoff_id, payload)),
+        )
+
+    @mcp.tool()
+    def implementation_report(
+        project_id: str,
+        title: str,
+        summary: str,
+        handoff_id: str | None = None,
+        commit_sha: str | None = None,
+        branch: str | None = None,
+        changed_files: list[str] | None = None,
+        verification_summary: str = "",
+        known_limitations: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Autonomously publish an append-only implementation report with provenance."""
+        payload = ImplementationReportCreate(
+            project_id=project_id,
+            handoff_id=handoff_id,
+            title=title,
+            summary=summary,
+            commit_sha=commit_sha,
+            branch=branch,
+            changed_files=changed_files or [],
+            verification_summary=verification_summary,
+            known_limitations=known_limitations or [],
+        )
+        return _execute_tool(
+            "implementation_report",
+            _resolve_caller,
+            lambda c: _dump(container.coordination.publish_report(c, payload)),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def test_report(
+        project_id: str,
+        suite_name: str,
+        command: str,
+        status: str,
+        passed_count: int = 0,
+        failed_count: int = 0,
+        skipped_count: int = 0,
+        duration_ms: float = 0.0,
+        commit_sha: str | None = None,
+        report_id: str | None = None,
+        output_excerpt: str = "",
+    ) -> dict[str, Any]:
+        """Autonomously publish executed test-run evidence."""
+        payload = TestRunCreate(
+            project_id=project_id,
+            report_id=report_id,
+            suite_name=suite_name,
+            command=command,
+            status=TestStatus(status),
+            passed_count=passed_count,
+            failed_count=failed_count,
+            skipped_count=skipped_count,
+            duration_ms=duration_ms,
+            commit_sha=commit_sha,
+            output_excerpt=output_excerpt,
+        )
+        return _execute_tool(
+            "test_report",
+            _resolve_caller,
+            lambda c: _dump(container.coordination.publish_test_run(c, payload)),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def experiment_publish(
+        project_id: str,
+        title: str,
+        hypothesis: str,
+        methodology: str = "",
+        parameters: dict[str, Any] | None = None,
+        results: dict[str, Any] | None = None,
+        evidence_kind: str = "simulated",
+        commit_sha: str | None = None,
+    ) -> dict[str, Any]:
+        """Publish an append-only experiment record separating simulated vs measured evidence."""
+        payload = ExperimentCreate(
+            project_id=project_id,
+            title=title,
+            hypothesis=hypothesis,
+            methodology=methodology,
+            parameters=parameters or {},
+            results=results or {},
+            evidence_kind=evidence_kind,
+            commit_sha=commit_sha,
+        )
+        return _execute_tool(
+            "experiment_publish",
+            _resolve_caller,
+            lambda c: _dump(container.coordination.publish_experiment(c, payload)),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def git_commit_lookup(project_id: str, commit_sha: str) -> dict[str, Any]:
+        """Look up recorded ECB reports, tests, and experiments linked to a commit SHA."""
+        return _execute_tool(
+            "git_commit_lookup",
+            _resolve_caller,
+            lambda c: container.coordination.commit_lookup(c, project_id, commit_sha),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def architecture_review(project_id: str) -> dict[str, Any]:
+        """Run deterministic evidence-vs-requirements review (suggestions, not verified facts)."""
+        return _execute_tool(
+            "architecture_review",
+            _resolve_caller,
+            lambda c: container.coordination.architecture_review(c, project_id),
+            project_id=project_id,
         )
 
     # ------------------------------------------------------------------

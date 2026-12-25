@@ -26,17 +26,23 @@ from ecb.domain.models import (
     DecisionSupersede,
     DecisionTransition,
     DecisionUpdate,
+    ExperimentCreate,
+    HandoffCreate,
+    HandoffStatusUpdate,
+    ImplementationReportCreate,
     ProjectCreate,
     ProjectUpdate,
     SpecificationCreate,
     SpecificationSupersede,
     SpecificationTransition,
     SpecificationUpdate,
+    TestRunCreate,
     WorkspaceCreate,
     new_uuid,
 )
 from ecb.logging import log_event
 from ecb.security.context import CallerContext
+from ecb.security.rate_limit import SlidingWindowRateLimiter
 from ecb.services.container import ServiceContainer, build_container
 from ecb.synchronization.engine import HttpCloudTransport, IngestOutcome
 
@@ -68,6 +74,9 @@ class ECBAuthAndLoggingMiddleware:
     def __init__(self, app: ASGIApp, container: ServiceContainer) -> None:
         self.app = app
         self.container = container
+        self.rate_limiter = SlidingWindowRateLimiter(
+            max_requests_per_minute=container.settings.rate_limit_per_minute
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -145,6 +154,14 @@ class ECBAuthAndLoggingMiddleware:
                     request_id=request_id,
                 )
             caller_id = caller.client_id
+            allowed, retry_after = self.rate_limiter.allow(caller_id)
+            if not allowed:
+                await _json_error(
+                    429,
+                    "RATE_LIMITED",
+                    f"Rate limit exceeded. Retry after {retry_after} second(s).",
+                )
+                return
             scope.setdefault("state", {})["caller"] = caller
             scope["state"]["request_id"] = request_id
             token = current_caller_var.set(caller)
@@ -528,6 +545,93 @@ def create_app(
         status = ConflictStatus(payload.get("status", "RESOLVED"))
         saved = svc.sync.resolve_conflict(caller, conflict_id, resolution_note=note, status=status)
         return saved.model_dump(mode="json")
+
+    # Coordination, evidence, intelligence, and admin revocation routes (M6)
+    @router.post("/projects/{project_id}/handoffs", status_code=201)
+    def create_handoff(project_id: str, payload: HandoffCreate, request: Request) -> dict[str, Any]:
+        if payload.project_id != project_id:
+            raise DomainError(
+                "Path project_id does not match request body project_id.", code="VALIDATION_ERROR"
+            )
+        caller = _get_caller(request)
+        return svc.coordination.create_handoff(caller, payload).model_dump(mode="json")
+
+    @router.get("/handoffs/{handoff_id}")
+    def get_handoff(handoff_id: str, request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        return svc.coordination.get_handoff(caller, handoff_id).model_dump(mode="json")
+
+    @router.post("/handoffs/{handoff_id}/status")
+    def update_handoff_status(
+        handoff_id: str, payload: HandoffStatusUpdate, request: Request
+    ) -> dict[str, Any]:
+        caller = _get_caller(request)
+        return svc.coordination.update_handoff_status(caller, handoff_id, payload).model_dump(
+            mode="json"
+        )
+
+    @router.post("/projects/{project_id}/reports", status_code=201)
+    def publish_report(
+        project_id: str, payload: ImplementationReportCreate, request: Request
+    ) -> dict[str, Any]:
+        if payload.project_id != project_id:
+            raise DomainError(
+                "Path project_id does not match request body project_id.", code="VALIDATION_ERROR"
+            )
+        caller = _get_caller(request)
+        return svc.coordination.publish_report(caller, payload).model_dump(mode="json")
+
+    @router.post("/projects/{project_id}/tests", status_code=201)
+    def publish_test_run(
+        project_id: str, payload: TestRunCreate, request: Request
+    ) -> dict[str, Any]:
+        if payload.project_id != project_id:
+            raise DomainError(
+                "Path project_id does not match request body project_id.", code="VALIDATION_ERROR"
+            )
+        caller = _get_caller(request)
+        return svc.coordination.publish_test_run(caller, payload).model_dump(mode="json")
+
+    @router.post("/projects/{project_id}/experiments", status_code=201)
+    def publish_experiment(
+        project_id: str, payload: ExperimentCreate, request: Request
+    ) -> dict[str, Any]:
+        if payload.project_id != project_id:
+            raise DomainError(
+                "Path project_id does not match request body project_id.", code="VALIDATION_ERROR"
+            )
+        caller = _get_caller(request)
+        return svc.coordination.publish_experiment(caller, payload).model_dump(mode="json")
+
+    @router.get("/projects/{project_id}/state")
+    def project_state(project_id: str, request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        return svc.coordination.project_state_summary(caller, project_id)
+
+    @router.post("/projects/{project_id}/architecture-review")
+    def architecture_review(project_id: str, request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        return svc.coordination.architecture_review(caller, project_id)
+
+    @router.get("/projects/{project_id}/intelligence/contradictions")
+    def detect_contradictions(project_id: str, request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        return svc.intelligence.detect_contradictions(caller, project_id)
+
+    @router.get("/projects/{project_id}/intelligence/search")
+    def ranked_search(project_id: str, q: str, request: Request, limit: int = 20) -> dict[str, Any]:
+        caller = _get_caller(request)
+        return {"results": svc.intelligence.ranked_search(caller, project_id, q, limit=limit)}
+
+    @router.get("/projects/{project_id}/commits/{commit_sha}")
+    def commit_lookup(project_id: str, commit_sha: str, request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        return svc.coordination.commit_lookup(caller, project_id, commit_sha)
+
+    @router.post("/admin/credentials/{client_id}/revoke")
+    def revoke_credential(client_id: str, request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        return svc.auth.revoke_credential(caller, client_id).model_dump(mode="json")
 
     app.include_router(router)
     app.add_middleware(ECBAuthAndLoggingMiddleware, container=svc)

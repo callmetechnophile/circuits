@@ -18,7 +18,9 @@ from ecb.repositories.interfaces import UnitOfWork
 from ecb.security.auth_service import AuthService
 from ecb.services.audit_service import AuditService
 from ecb.services.context_service import ContextService
+from ecb.services.coordination_service import CoordinationService
 from ecb.services.decision_service import DecisionService
+from ecb.services.intelligence import IntelligenceService
 from ecb.services.project_service import ProjectService
 from ecb.services.spec_service import SpecificationService
 from ecb.services.sync_service import SyncService
@@ -40,6 +42,8 @@ class ServiceContainer:
     audit: AuditService
     auth: AuthService
     sync: SyncService
+    coordination: CoordinationService
+    intelligence: IntelligenceService
 
     def uow(self) -> SqlAlchemyUnitOfWork:
         return SqlAlchemyUnitOfWork(self.session_factory)
@@ -74,4 +78,6 @@ def build_container(settings: Settings, *, engine: Engine | None = None) -> Serv
         audit=AuditService(uow_factory),
         auth=AuthService(uow_factory),
         sync=SyncService(uow_factory),
+        coordination=CoordinationService(uow_factory),
+        intelligence=IntelligenceService(uow_factory),
     )

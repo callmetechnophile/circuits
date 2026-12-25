@@ -101,3 +101,18 @@ The repository currently establishes the research direction and architecture. Th
 Until those gates are met, capabilities described in this README remain **proposed**, not released functionality.
 
 **Research focus:** agentic research workflows · scientific provenance · experiment design · reproducible simulation · evidence synthesis · validation engineering
+
+---
+
+## ECB (Engineering Context Bridge) V0.1
+
+This repository now also contains the **ECB V0.1** implementation under `ecb/`, `adapters/`, `apps/`, `contracts/`, `migrations/`, `scripts/`, `deployment/`, and `tests/`, built sequentially from [`ecb/BUILD.md`](ecb/BUILD.md).
+
+- **Data model & setup:** [`docs/data-model.md`](docs/data-model.md), [`docs/setup.md`](docs/setup.md)
+- **MCP server & HTTP API:** [`docs/mcp-and-api.md`](docs/mcp-and-api.md) (33 MCP tools via official `mcp==1.30.0` `FastMCP` over `stdio` and Streamable HTTP `/mcp`)
+- **Antigravity integration:** [`docs/antigravity-integration.md`](docs/antigravity-integration.md)
+- **Offline synchronization:** [`docs/synchronization.md`](docs/synchronization.md)
+- **GitHub / ChatGPT fallback exchange:** [`docs/github-and-chatgpt-exchange.md`](docs/github-and-chatgpt-exchange.md)
+- **Operations & readiness:** [`docs/operations.md`](docs/operations.md)
+- **Milestone evidence reports:** [`ecb/output-v1.md`](ecb/output-v1.md) through [`ecb/output-v6.md`](ecb/output-v6.md)
+
