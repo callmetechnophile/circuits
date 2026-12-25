@@ -150,12 +150,14 @@ def create_mcp_server(
         name="engineering-context-bridge",
         instructions=(
             "ECB (Engineering Context Bridge) provides project-scoped specifications, decisions, "
-            "versioned context records, and audit history. Always identify the target project "
-            "explicitly; frozen records are immutable and require explicit supersession."
+            "versioned context records, handoffs, implementation/test reports, and audit history. "
+            "Always identify the target project explicitly via project_list/project_get. "
+            "Frozen decisions and specifications are immutable and require explicit supersession. "
+            "Cloud database sync is retired; local persistent SurrealDB is the sole authority."
         ),
         transport_security=transport_security,
-        streamable_http_path="/mcp",
-        stateless_http=True,
+        streamable_http_path=container.settings.normalized_mcp_path,
+        stateless_http=container.settings.mcp_stateless_http,
         json_response=True,
     )
 
@@ -516,12 +518,27 @@ def create_mcp_server(
 
     @mcp.tool()
     def decision_get(decision_id: str) -> dict[str, Any]:
-        """Retrieve a decision by UUID."""
+        """Retrieve a single engineering decision by UUID (including frozen/superseded state)."""
         return _execute_tool(
             "decision_get",
             _resolve_caller,
             lambda c: _dump(container.decisions.get(c, decision_id)),
         )  # type: ignore[no-any-return]
+
+    @mcp.tool()
+    def decision_list(project_id: str, state: str | None = None) -> dict[str, Any]:
+        """List engineering decisions in a project, optionally filtered by lifecycle state."""
+        st = RecordState(state) if state else None
+        return _execute_tool(
+            "decision_list",
+            _resolve_caller,
+            lambda c: {
+                "decisions": [
+                    _dump(d) for d in container.decisions.list_decisions(c, project_id, state=st)
+                ]
+            },
+            project_id=project_id,
+        )
 
     @mcp.tool()
     def decision_transition(
@@ -851,7 +868,7 @@ def create_mcp_server(
         verification_summary: str = "",
         known_limitations: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Autonomously publish an append-only implementation report with provenance."""
+        """Create an append-only implementation report linked to commit provenance."""
         payload = ImplementationReportCreate(
             project_id=project_id,
             handoff_id=handoff_id,
@@ -884,7 +901,7 @@ def create_mcp_server(
         report_id: str | None = None,
         output_excerpt: str = "",
     ) -> dict[str, Any]:
-        """Autonomously publish executed test-run evidence."""
+        """Create an append-only test run record capturing executed verification results."""
         payload = TestRunCreate(
             project_id=project_id,
             report_id=report_id,

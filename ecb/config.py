@@ -59,7 +59,19 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8000, ge=1, le=65535)
     allowed_hosts: str = "127.0.0.1,localhost"
+    mcp_path: str = "/mcp"
+    mcp_stateless_http: bool = True
+
+    # OpenAI Secure MCP Tunnel client helper settings (secrets stay in env outside Git)
+    tunnel_client_bin: str = "tunnel-client"
+    tunnel_id: str = ""
+    tunnel_profile: str = "ecb-local"
 
     @property
     def allowed_hosts_list(self) -> list[str]:
         return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
+
+    @property
+    def normalized_mcp_path(self) -> str:
+        raw = self.mcp_path.strip() or "/mcp"
+        return raw if raw.startswith("/") else f"/{raw}"
