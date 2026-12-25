@@ -1,0 +1,3 @@
+# Rust M4 — Hybrid offline synchronization
+
+Read `BUILD.md` and prior output reports; verify their claims. Implement transactional outbox/inbox using SQLx transactions, stable event IDs, unique idempotency constraints, retry/backoff, dead-letter inspection, delivery leases and explicit conflict records. Preserve local writes while cloud is unreachable. Support restart recovery and safe retries after interrupted delivery. Add fault-injection tests for duplicate delivery, process interruption, network failure, concurrent revisions and frozen records. Do not silently resolve conflicts. Record exact evidence in `output/output-v4.md`; stop after M4.
