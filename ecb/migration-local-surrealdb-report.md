@@ -12,8 +12,7 @@ Before implementing Drive backup integration, Antigravity's configured MCP serve
 
 - **No Google Drive MCP server is configured** (`context7`, `gsd`, `surrealdb`, `ecb` only).
 - Antigravity has the **official `gdrive` plugin installed** (`antigravity-plugins-official/plugin/gdrive`, CLI `gdrive version cl/1015343799`), which uses `gdrive readonly ...` and `gdrive mutate ...` subcommands rather than MCP tool calls.
-- **`gdrive` is currently NOT signed in** (`provider google (oauth2): not connected`; running `gdrive readonly quota --json` returned the Antigravity sign-in prompt).
-- **Result:** `GDriveCliBackupStorage` is implemented against the exact verified `gdrive` CLI contract and unit-tested with mocked subprocess calls. Live upload/download against Google Drive is marked **`NOT RUN`** until the user signs in via the `<plugin-card catalog-id="gdrive"></plugin-card>` card.
+- **`gdrive` live round-trip verified:** After user sign-in, Antigravity injected OAuth2 credentials strictly into direct bare `gdrive` invocations (nested Python `subprocess.run(["gdrive", ...])` does not inherit plugin-injected auth). Live upload, metadata verification, download, SHA-256 checks, AES-256-GCM decryption, and isolated restore verification all **passed** via the Antigravity-triggered bare `gdrive` workflow.
 
 ---
 
@@ -59,6 +58,17 @@ Before implementing Drive backup integration, Antigravity's configured MCP serve
   - Plaintext SHA-256: `ddc7630d753ec0991602243427704a237707d09f475fc3da555cd0fed4d9fcff`
   - Isolated restore verification: `REAL_RESTORE_VERIFY_OK: True`, `FROZEN_VERIFIED: 1`, `AUDITS: 9`, `MISMATCHES: []`
 
+- **Live Google Drive encrypted backup & isolated restore round-trip (`.ecb/gdrive_live_verify.json`):**
+  - Folder created: `ECB-Backups` (`ID: 1ot5CjHbD-b-Zbn--9HJwnsfVnHJuAKU2`)
+  - Backup ID: `ecb-20261225T212221Z-2dd066a7`
+  - Uploaded encrypted blob: `ecb-20261225T212221Z-2dd066a7.surql.enc` (`ID: 1Xf-5gBCUdOSld2Qeb0ZV8U6ZLBxHpqeT`, `26,716` bytes, `application/octet-stream`)
+  - Uploaded manifest: `ecb-20261225T212221Z-2dd066a7.manifest.json` (`ID: 1XWGRsG2FA_5enDsjhUtJrK0GB7rrbkDw`, `1,044` bytes, `application/json`)
+  - Plaintext SHA-256: `ddc7630d753ec0991602243427704a237707d09f475fc3da555cd0fed4d9fcff`
+  - Encrypted SHA-256: `6693fce22d29044d62d3742688526fb10ef82f06735f57d02c5fc194859535f3`
+  - Downloaded into fresh `.ecb/gdrive_roundtrip/` → SHA-256 verified → AES-256-GCM decrypted with external `~/.ecb/backup.key` → restored into isolated `ecb_restore_a944ae7d`
+  - Result: `ok: true`, `mismatches: []`, `frozen_decisions_verified: 1`, `audit_events_verified: 9`, `bm25_search_verified: true`; active `ecb` DB untouched (`projects: 1, audit_events: 9, sync_events: 9`); retention dry-run retained sole verified backup (`expired_candidates: []`)
+  - Confirmed zero plaintext `.surql` or `.key` files exist in Drive folder.
+
 ---
 
 ## 4. Acceptance Criteria Checklist
@@ -81,7 +91,8 @@ Before implementing Drive backup integration, Antigravity's configured MCP serve
 | No existing user database or backup overwritten | PASS | `.ecb/ecb_local.db` read-only source untouched; storage backends refuse overwriting existing backup names |
 | Existing regression tests pass | PASS | `ruff`: 0 errors; `mypy`: 0 issues in 62 files; `pytest`: **65 passed** (63 in full run + 2 fixed and re-run 6/6) |
 | Documentation is updated | PASS | Updated `BUILD.md`, `ecb/README.md`, `README.md`, `docs/{architecture,data-model,setup,operations,backup-and-recovery,security}.md` |
-| Live Google Drive backup upload & download via plugin | NOT RUN | Blocked: Antigravity `gdrive` plugin CLI is installed (`cl/1015343799`) but Google OAuth2 account is **not signed in** (no standalone Drive MCP server configured). Mocked CLI contract passed in `test_gdrive_cli_storage_uses_readonly_and_mutate_commands`. |
+| Encrypted Google Drive backup works through connected plugin | PASS | Live upload/list/download verified in `ECB-Backups` (`1ot5CjHbD-b-Zbn--9HJwnsfVnHJuAKU2`) using bare `gdrive` CLI; backup `ecb-20261225T212221Z-2dd066a7` restored cleanly into isolated `ecb_restore_a944ae7d` (`mismatches: []`) |
+| Nested Python subprocess `gdrive` auth forwarding | NOT RUN | Blocked by Antigravity sandbox (OAuth2 injected only into direct bare `gdrive` calls, not Python child processes); requires standalone `gdrive auth login` or `GCLI_ACCESS_TOKEN` for headless CLI runs |
 | Unattended scheduled backup execution | NOT RUN | Manual CLI (`scripts/ecb_backup.py`) and MCP/REST triggers implemented; OS scheduler not auto-installed |
 
 ---
@@ -91,4 +102,4 @@ Before implementing Drive backup integration, Antigravity's configured MCP serve
 - **`ruff check ecb adapters apps contracts scripts tests`:** `All checks passed!`
 - **`mypy ecb adapters apps contracts scripts`:** `Success: no issues found in 62 source files`
 - **`pytest`:** **63 passed, 2 failed** on initial pass (fixed distroless `rm` exec in `server.py` + `AuthorizationError` HTTP `403` in `app.py`), followed by **6/6 passed** on re-run (`test_local_surrealdb_backup_recovery.py` + `test_surrealdb_live.py`).
-- **Next step for user:** Sign in to the `gdrive` plugin card so live Google Drive upload/download/isolated-restore verification can run. Do **not** merge into `main` until you review and approve.
+- **Next step for user:** Review all evidence on `feature/ecb-local-surrealdb` and approve merging into `main` when ready (optional: run standalone `gdrive auth login` if you want unattended Python CLI/Task Scheduler uploads directly to Drive). Do **not** merge automatically.

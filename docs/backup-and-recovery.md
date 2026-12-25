@@ -24,7 +24,11 @@ The plaintext `.surql` export is created inside a temporary directory and delete
 
 Antigravity connects to Google Drive via the installed **`gdrive` plugin CLI** (`antigravity-plugins-official/plugin/gdrive`), not a standalone MCP server. It requires signing in once via the Antigravity Plugins Manager.
 
-When signed in, `GDriveCliBackupStorage` uses strictly scoped subcommands:
+> **Important (Antigravity Sandbox Boundary):** Antigravity injects Google OAuth2 credentials only into **direct bare `gdrive` CLI invocations** — not into nested child processes spawned by Python (`subprocess.run(["gdrive", ...])`). Therefore:
+> - **Antigravity-triggered workflow (verified live):** Stage the encrypted backup + manifest locally (`scripts/ecb_backup.py --backend local create`), then upload/list/download ONLY `.surql.enc` and `.manifest.json` with direct bare `gdrive mutate upload` / `gdrive readonly ls` / `gdrive readonly download` commands.
+> - **Direct Python `GDriveCliBackupStorage`:** Works when standalone `gdrive auth login` credentials or `GCLI_ACCESS_TOKEN` are configured outside the Antigravity sandbox.
+
+When signed in, both workflows use strictly scoped subcommands:
 - `gdrive readonly search`, `gdrive readonly ls`, `gdrive readonly download`
 - `gdrive mutate mkdir`, `gdrive mutate upload`, `gdrive mutate trash` (never `empty-trash`)
 
