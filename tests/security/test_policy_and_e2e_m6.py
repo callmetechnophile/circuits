@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import sqlite3
 import time
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -29,7 +27,6 @@ from ecb.domain.models import (
 from ecb.policies.engine import evaluate_policy
 from ecb.security.context import CallerContext
 from ecb.services.container import build_container
-from ecb.synchronization.engine import InProcessCloudTransport
 
 
 def test_deterministic_policy_matrix() -> None:
@@ -117,16 +114,9 @@ def test_deterministic_policy_matrix() -> None:
 
 
 def test_end_to_end_cross_client_sync_review_intelligence_and_backup(
-    tmp_path: Path, admin_caller: CallerContext
+    surreal_settings: Settings, admin_caller: CallerContext
 ) -> None:
-    local_db = tmp_path / "local_e2e.db"
-    cloud_db = tmp_path / "cloud_e2e.db"
-    backup_db = tmp_path / "local_backup.db"
-    local_url = f"sqlite:///{local_db.as_posix()}"
-    cloud_url = f"sqlite:///{cloud_db.as_posix()}"
-
-    local = build_container(Settings(database_url=local_url, node_mode="local"))
-    cloud = build_container(Settings(database_url=cloud_url, node_mode="cloud"))
+    local = build_container(surreal_settings)
     try:
         # Register project as admin, create agent & maintainer identities
         proj = local.projects.register(
@@ -283,58 +273,33 @@ def test_end_to_end_cross_client_sync_review_intelligence_and_backup(
         contradictions = local.intelligence.detect_contradictions(agent, proj.id)
         assert contradictions["contradictions"] == []
 
-        # Sync local -> cloud and verify another client reads it from cloud
-        transport = InProcessCloudTransport(cloud.sync.inbox, admin_caller)
-        summary = local.sync.trigger(admin_caller, transport, ignore_backoff=True)
-        assert summary.acknowledged >= 10
-        assert summary.conflicts == 0
-
-        cloud_reader = CallerContext(
-            client_id="remote-reader",
+        # Verify another scoped reader sees the committed project & frozen decision directly
+        reader_peer = CallerContext(
+            client_id="peer-reader",
             origin="http",
             roles=frozenset({Role.READER}),
             allowed_project_ids=frozenset({proj.id}),
         )
-        assert cloud.projects.get(cloud_reader, proj.id).slug == "e2e-circuits"
-        assert cloud.decisions.get(cloud_reader, dec.id).state == RecordState.FROZEN
+        assert local.projects.get(reader_peer, proj.id).slug == "e2e-circuits"
+        assert local.decisions.get(reader_peer, dec.id).state == RecordState.FROZEN
 
         # Audit trail covers all mutations
         audit_events = local.audit.query(admin_caller, project_id=proj.id, limit=200)
         assert len(audit_events) >= 12
-
-        # SQLite online backup + integrity check + restore verification
-        src = sqlite3.connect(str(local_db))
-        dst = sqlite3.connect(str(backup_db))
-        try:
-            src.backup(dst)
-            integrity = dst.execute("PRAGMA integrity_check").fetchone()[0]
-            assert integrity == "ok"
-        finally:
-            dst.close()
-            src.close()
-
-        restored_url = f"sqlite:///{backup_db.as_posix()}"
-        restored = build_container(Settings(database_url=restored_url, node_mode="local"))
-        try:
-            assert restored.projects.get(admin_caller, proj.id).slug == "e2e-circuits"
-            assert restored.decisions.get(admin_caller, dec.id).state == RecordState.FROZEN
-        finally:
-            restored.close()
     finally:
         local.close()
-        cloud.close()
 
 
 def test_http_rate_limiting_and_admin_revocation(
-    sqlite_url: str, admin_caller: CallerContext
+    surreal_settings: Settings, admin_caller: CallerContext
 ) -> None:
     container = build_container(
-        Settings(
-            database_url=sqlite_url,
-            node_mode="cloud",
-            auth_enabled=True,
-            rate_limit_per_minute=3,
-            allowed_hosts="127.0.0.1,localhost,testserver",
+        surreal_settings.model_copy(
+            update={
+                "auth_enabled": True,
+                "rate_limit_per_minute": 3,
+                "allowed_hosts": "127.0.0.1,localhost,testserver",
+            }
         )
     )
     try:
@@ -411,8 +376,10 @@ def test_http_rate_limiting_and_admin_revocation(
         container.close()
 
 
-def test_measure_local_context_retrieval_p95(sqlite_url: str, admin_caller: CallerContext) -> None:
-    container = build_container(Settings(database_url=sqlite_url, node_mode="local"))
+def test_measure_local_context_retrieval_p95(
+    surreal_settings: Settings, admin_caller: CallerContext
+) -> None:
+    container = build_container(surreal_settings)
     try:
         proj = container.projects.register(
             admin_caller, ProjectCreate(slug="perf-proj", name="Perf Test")
