@@ -433,7 +433,8 @@ def test_fastapi_and_36_mcp_tools_over_local_surrealdb(
 
     names = asyncio.run(_verify_mcp())
     assert "sync_trigger" not in names
+    assert "decision_list" in names
     assert {"backup_create", "backup_list", "backup_verify_restore", "backup_retention"}.issubset(
         names
     )
-    assert len(names) == 36
+    assert len(names) == 37
