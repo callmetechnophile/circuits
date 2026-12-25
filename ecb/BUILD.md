@@ -68,6 +68,15 @@ On branch `feature/ecb-surrealdb-v0.1`, the cloud database backend is revised to
 - **SurrealDB MCP boundary:** Any external SurrealDB MCP server is strictly optional for administration/verification and is **never** used as ECB's application database driver.
 - **Rollback preservation:** The existing PostgreSQL adapter (`adapters/postgres/`, `migrations/`) remains intact (`ECB_CLOUD_DATABASE_BACKEND=postgresql`) until production cutover and rollback validation are signed off. See [`ecb/migration-surrealdb-report.md`](migration-surrealdb-report.md).
 
+### 2.0.2 Architecture Revision — Local-First SurrealDB + Google Drive Backup (`feature/ecb-local-surrealdb`)
+
+On branch `feature/ecb-local-surrealdb`, the **cloud database architecture is retired**:
+
+- **Sole authoritative database:** One local persistent SurrealDB (`rocksdb://`) bound strictly to loopback (`127.0.0.1`) with local authentication.
+- **Removed:** PostgreSQL adapter, SQLite runtime adapter, SQLAlchemy, Alembic, cloud database config, cloud HTTP sync endpoints (`/api/v1/sync/ingest`, `/api/v1/sync/trigger`), `sync_trigger` MCP tool, and distributed outbox emission (`emit_outbox=False` default).
+- **Retained:** Python, FastAPI, official MCP Python SDK (36 tools including `backup_create`, `backup_list`, `backup_verify_restore`, `backup_retention`), Pydantic, deterministic policy engine, frozen decision immutability, zero shell execution, and historical `sync_events`/`sync_inbox`/`sync_conflicts` collections for migrated provenance.
+- **External backup:** Authenticated **AES-256-GCM** encrypted SurrealQL exports with SHA-256 manifests and retention policies, targeting Google Drive via Antigravity's installed `gdrive` plugin CLI (`ECB-Backups` folder). See [`ecb/migration-local-surrealdb-report.md`](migration-local-surrealdb-report.md).
+
 ## 2.1 Authority and integrity rules
 
 Autonomous does not mean unrestricted.

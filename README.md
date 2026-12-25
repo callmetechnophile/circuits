@@ -106,15 +106,14 @@ Until those gates are met, capabilities described in this README remain **propos
 
 ## ECB (Engineering Context Bridge) V0.1
 
-This repository now also contains the **ECB V0.1** implementation under `ecb/`, `adapters/`, `apps/`, `contracts/`, `migrations/`, `scripts/`, `deployment/`, and `tests/`, built sequentially from [`ecb/BUILD.md`](ecb/BUILD.md).
+This repository contains the **ECB V0.1** local-first implementation under `ecb/`, `adapters/`, `apps/`, `contracts/`, `scripts/`, `deployment/`, and `tests/`. On branch `feature/ecb-local-surrealdb`, local persistent **SurrealDB** is the sole authoritative database with encrypted Google Drive backup (cloud DB sync, PostgreSQL, SQLAlchemy, and Alembic are retired).
 
-- **Architecture:** [`docs/architecture.md`](docs/architecture.md) (local SQLite + SurrealDB cloud on `feature/ecb-surrealdb-v0.1`, PostgreSQL retained for rollback)
+- **Architecture:** [`docs/architecture.md`](docs/architecture.md)
 - **Data model & setup:** [`docs/data-model.md`](docs/data-model.md), [`docs/setup.md`](docs/setup.md)
-- **MCP server & HTTP API:** [`docs/mcp-and-api.md`](docs/mcp-and-api.md) (33 MCP tools via official `mcp==1.30.0` `FastMCP` over `stdio` and Streamable HTTP `/mcp`)
-- **Antigravity integration:** [`docs/antigravity-integration.md`](docs/antigravity-integration.md)
-- **Offline synchronization:** [`docs/synchronization.md`](docs/synchronization.md)
-- **GitHub / ChatGPT fallback exchange:** [`docs/github-and-chatgpt-exchange.md`](docs/github-and-chatgpt-exchange.md)
+- **Backup & recovery:** [`docs/backup-and-recovery.md`](docs/backup-and-recovery.md)
+- **Security model:** [`docs/security.md`](docs/security.md)
+- **MCP server & HTTP API:** [`docs/mcp-and-api.md`](docs/mcp-and-api.md) (36 MCP tools via official `mcp==1.30.0` `FastMCP`)
 - **Operations & readiness:** [`docs/operations.md`](docs/operations.md)
-- **Milestone evidence reports:** [`ecb/output-v1.md`](ecb/output-v1.md) through [`ecb/output-v6.md`](ecb/output-v6.md)
-- **SurrealDB migration report:** [`ecb/migration-surrealdb-report.md`](ecb/migration-surrealdb-report.md)
+- **Local SurrealDB migration report:** [`ecb/migration-local-surrealdb-report.md`](ecb/migration-local-surrealdb-report.md)
+- **Historical reports:** [`ecb/output-v1.md`](ecb/output-v1.md)–[`ecb/output-v6.md`](ecb/output-v6.md), [`ecb/migration-surrealdb-report.md`](ecb/migration-surrealdb-report.md)
 

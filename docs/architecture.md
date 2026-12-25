@@ -1,70 +1,49 @@
-# ECB Architecture (V0.1 — SurrealDB Cloud Revision)
+# ECB Architecture (Local-First SurrealDB + Encrypted Google Drive Backup)
 
-ECB (Engineering Context Bridge) operates as a hybrid, multi-project engineering context layer connecting research/design clients (e.g., ChatGPT Web, Google Antigravity) with local implementation workspaces.
-
-## Logical Layers
+> **Status on `feature/ecb-local-surrealdb`:** Cloud database synchronization, PostgreSQL, SQLAlchemy, and Alembic are **retired**. A single local, persistent, disk-backed **SurrealDB** instance is the sole authoritative application database. Google Drive (via the installed Antigravity `gdrive` plugin CLI) serves strictly as an external encrypted backup destination for disaster recovery.
 
 ```mermaid
 flowchart TB
-    subgraph Clients["Client Layer"]
-        AG["Google Antigravity (stdio MCP)"]
-        RM["Remote MCP / HTTP Clients (Streamable HTTP / REST)"]
-        GH["ChatGPT Web (GitHub Artifact Exchange)"]
+    subgraph Clients["Local Clients"]
+        AG["Google Antigravity (stdio MCP, 36 tools)"]
+        API_C["Local HTTP / Streamable HTTP Clients (127.0.0.1)"]
+        CLI["scripts/ecb_backup.py (Manual / OS Scheduler)"]
     end
 
-    subgraph Interface["Interface Layer (apps/)"]
-        MCP["FastMCP Server (33 Tools, mcp==1.30.0)"]
-        API["FastAPI Cloud API (/health, /ready, /api/v1/*)"]
+    subgraph App["ECB Application (Python / FastAPI / Official MCP SDK)"]
+        MCP["FastMCP Server (apps/mcp/)"]
+        API["FastAPI Local API (apps/api/)"]
+        SVC["Services + Deterministic Policy Engine (ecb/)"]
+        BKP["Encrypted Backup Service (ecb/backup/ — AES-256-GCM)"]
     end
 
-    subgraph Domain["Application & Policy Layer (ecb/)"]
-        SVC["Services: Project, Workspace, Spec, Decision, Context, Audit, Auth, Sync, Coordination, Intelligence"]
-        POL["Deterministic Policy Engine & State Machine"]
-        SYNC["Outbox / Inbox Sync Engine"]
+    subgraph Store["Sole Authoritative Local Store"]
+        SURREAL["Local Persistent SurrealDB 2.7.0\n(rocksdb://, 127.0.0.1:8010, auth required)"]
     end
 
-    subgraph Persistence["Persistence Adapters (adapters/)"]
-        SQLITE["SQLite Local Adapter (SQLAlchemy + Alembic + FTS5)"]
-        SURREAL["SurrealDB Cloud Adapter (Native SDK 2.x + BM25 + BEGIN/COMMIT)"]
-        PG["PostgreSQL Legacy / Rollback Adapter (SQLAlchemy + Alembic + tsvector)"]
+    subgraph DR["External Backup Destination (Optional / Offline-Safe)"]
+        KEY["External Key File (~/.ecb/backup.key)\nNever uploaded, never committed"]
+        GDRIVE["Google Drive (ECB-Backups folder)\nEncrypted .surql.enc + .manifest.json"]
     end
 
     AG --> MCP
-    RM --> API
-    RM --> MCP
-    GH -. artifacts .-> SVC
+    API_C --> API
+    API_C --> MCP
+    CLI --> BKP
     MCP --> SVC
     API --> SVC
-    SVC --> POL
-    SVC --> SYNC
-    SVC --> SQLITE
     SVC --> SURREAL
-    SVC -. rollback .-> PG
+    MCP --> BKP
+    API --> BKP
+    BKP --> SURREAL
+    KEY -. decrypt/encrypt .-> BKP
+    BKP -. encrypted archives only .-> GDRIVE
 ```
 
-## Persistence Boundary & Dependency Injection
+## Key Architectural Invariants
 
-Application services depend strictly on repository protocols and the `UnitOfWork` contract in `ecb/repositories/interfaces.py`, wired via `build_container()` in `ecb/services/container.py`:
-
-- **Local offline node (`ECB_NODE_MODE=local`):** Uses SQLite via `adapters/sqlite` and `adapters/persistence`.
-- **Cloud node (`ECB_NODE_MODE=cloud`, `ECB_CLOUD_DATABASE_BACKEND=surrealdb`):** Uses the native SurrealDB adapter (`adapters/surrealdb/`), built on the official `surrealdb` Python SDK (`>=2.0,<3`). **Not** routed through SQLAlchemy/Alembic.
-- **Cloud rollback node (`ECB_NODE_MODE=cloud`, `ECB_CLOUD_DATABASE_BACKEND=postgresql`):** Retains the existing SQLAlchemy + Alembic PostgreSQL adapter intact for migration rollback safety.
-
-## SurrealDB Transactional Unit of Work
-
-Verified live against SurrealDB `2.7.0` with `surrealdb==2.0.0`:
-
-- SurrealDB 2.x does **not** implement interactive WebSocket session transactions (`session.begin_transaction()` is a 3.x API and returns `Method not found`).
-- Multi-statement SurrealQL blocks (`BEGIN TRANSACTION; ...; COMMIT TRANSACTION;`) execute atomically over WebSocket: unique index violations and `THROW` statements roll back all prior staged writes in the transaction.
-- `SurrealUnitOfWork` stages `CREATE`, `MERGE`, and conditional revision-checked updates (`IF (SELECT VALUE revision FROM ONLY $rid) != $exp { THROW 'CONFLICT: ...'; }; UPDATE ...`) and executes them in a single atomic transaction on `commit()`.
-
-## Optional SurrealDB MCP Administration Boundary
-
-Any configured SurrealDB MCP server is strictly an optional independent administration/inspection interface. ECB application services **never** invoke MCP tools as a database driver.
-
-## Security & Provenance
-
-- Per-client API keys stored as SHA-256 hashes, verified in constant time.
-- Server-side project scoping on every read, search, write, and sync ingest.
-- Immutable frozen decisions and explicit supersession chains.
-- Zero shell execution in V0.1 (`git_commit_lookup` reads recorded provenance only).
+1. **Offline-first operation:** Every ordinary read, search, create, update, transition, supersede, and audit query executes against local SurrealDB on `127.0.0.1`. No internet connection is required.
+2. **Single database authority:** Local SurrealDB (`rocksdb://`) is the only runtime database. PostgreSQL, SQLite runtime adapters, SQLAlchemy, Alembic, and distributed inbox/outbox synchronization are removed on this branch (historical code remains preserved on `main` and `feature/ecb-surrealdb-v0.1`).
+3. **Historical provenance preserved:** The `sync_events`, `sync_inbox`, and `sync_conflicts` collections remain in SurrealDB to preserve migrated provenance records (e.g., the 9 legacy events from `.ecb/ecb_local.db`), and `conflict_list` / `conflict_resolve` / `sync_status` remain inspectable, while new local mutations set `emit_outbox=False` by default.
+4. **Encrypted external backup only:** Plaintext `.surql` exports are created strictly inside ephemeral temp directories, hashed with SHA-256, encrypted with **AES-256-GCM** using a locally held key outside the repository, and deleted before upload.
+5. **Safe restore:** Restore verification always imports into a **new isolated temporary namespace/database** and never overwrites the active database automatically.
