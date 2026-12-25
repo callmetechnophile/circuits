@@ -142,6 +142,22 @@ class AuditRepository(Protocol):
 class SyncEventRepository(Protocol):
     def append(self, dto: SyncEventDTO) -> SyncEventDTO: ...
     def get_by_event_id(self, event_id: str) -> SyncEventDTO | None: ...
+    def has_inbox_event(self, event_id: str) -> bool: ...
+    def record_inbox_event(
+        self,
+        *,
+        event_id: str,
+        schema_version: str,
+        project_id: str,
+        origin_client_id: str,
+        entity_type: EntityType,
+        entity_id: str,
+        operation: OperationType,
+        entity_revision: int,
+        payload_hash: str,
+        status: str,
+        processed_at: datetime,
+    ) -> None: ...
     def list_pending(
         self, *, project_id: str | None = None, limit: int = 100
     ) -> list[SyncEventDTO]: ...

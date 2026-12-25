@@ -22,6 +22,7 @@ from adapters.persistence.orm import (
     ProjectORM,
     SpecificationORM,
     SyncEventORM,
+    SyncInboxORM,
     TestRunORM,
     WorkspaceORM,
 )
@@ -1136,6 +1137,41 @@ class SqlAlchemySyncEventRepository:
     def get_by_event_id(self, event_id: str) -> SyncEventDTO | None:
         row = self._session.get(SyncEventORM, event_id)
         return _to_sync_event_dto(row) if row is not None else None
+
+    def has_inbox_event(self, event_id: str) -> bool:
+        return self._session.get(SyncInboxORM, event_id) is not None
+
+    def record_inbox_event(
+        self,
+        *,
+        event_id: str,
+        schema_version: str,
+        project_id: str,
+        origin_client_id: str,
+        entity_type: EntityType,
+        entity_id: str,
+        operation: OperationType,
+        entity_revision: int,
+        payload_hash: str,
+        status: str,
+        processed_at: datetime,
+    ) -> None:
+        self._session.add(
+            SyncInboxORM(
+                event_id=event_id,
+                schema_version=schema_version,
+                project_id=project_id,
+                origin_client_id=origin_client_id,
+                entity_type=entity_type.value,
+                entity_id=entity_id,
+                operation=operation.value,
+                entity_revision=entity_revision,
+                payload_hash=payload_hash,
+                status=status,
+                processed_at=processed_at,
+            )
+        )
+        self._session.flush()
 
     def list_pending(
         self, *, project_id: str | None = None, limit: int = 100

@@ -146,11 +146,7 @@ class CloudInboxProcessor:
 
         now = utc_now()
         with self._uow_factory() as uow:
-            # Import ORM inbox model locally to keep processor coupled only to persistence session.
-            from adapters.persistence.orm import SyncInboxORM
-
-            existing_inbox = uow.session.get(SyncInboxORM, envelope.event_id)  # type: ignore[attr-defined]
-            if existing_inbox is not None:
+            if uow.sync_events.has_inbox_event(envelope.event_id):
                 return IngestResult(
                     event_id=envelope.event_id,
                     outcome=IngestOutcome.DUPLICATE,
@@ -160,20 +156,19 @@ class CloudInboxProcessor:
             result = self._apply_with_policy(uow, envelope, now)
 
             if result.outcome != IngestOutcome.OUT_OF_ORDER:
-                inbox_row = SyncInboxORM(
+                uow.sync_events.record_inbox_event(
                     event_id=envelope.event_id,
                     schema_version=envelope.schema_version,
                     project_id=envelope.project_id,
                     origin_client_id=envelope.origin_client_id,
-                    entity_type=envelope.entity_type.value,
+                    entity_type=envelope.entity_type,
                     entity_id=envelope.entity_id,
-                    operation=envelope.operation.value,
+                    operation=envelope.operation,
                     entity_revision=envelope.entity_revision,
                     payload_hash=envelope.payload_hash,
                     status=result.outcome.value,
                     processed_at=now,
                 )
-                uow.session.add(inbox_row)  # type: ignore[attr-defined]
                 if result.outcome in (IngestOutcome.ACKNOWLEDGED, IngestOutcome.CONFLICT):
                     record_mutation(
                         uow,

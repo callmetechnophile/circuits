@@ -13,7 +13,6 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from adapters.persistence.database import check_database_health
 from apps.mcp.server import create_mcp_server, current_caller_var
 from contracts.schemas import EventEnvelope
 from ecb.config import Settings
@@ -272,11 +271,12 @@ def create_app(
 
     @app.get("/ready")
     def ready(response: Response) -> dict[str, Any]:
-        db_ok = check_database_health(svc.engine)
+        db_ok = svc.health_check()
         if not db_ok:
             response.status_code = 503
             return {"status": "not_ready", "database": "unavailable"}
-        return {"status": "ready", "database": "ok"}
+        backend = "surrealdb" if svc.surreal_db is not None else svc.settings.cloud_database_backend
+        return {"status": "ready", "database": "ok", "backend": backend}
 
     # REST v1 router
     router = APIRouter(prefix="/api/v1")

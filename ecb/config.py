@@ -20,8 +20,16 @@ class Settings(BaseSettings):
 
     node_mode: Literal["local", "cloud"] = "local"
     database_url: str = "sqlite:///./.ecb/ecb_local.db"
+    cloud_database_backend: Literal["postgresql", "surrealdb"] = "postgresql"
     cloud_database_url: str = ""
     cloud_api_url: str = "http://127.0.0.1:8000"
+
+    # SurrealDB cloud backend configuration (used when cloud_database_backend == "surrealdb")
+    surrealdb_url: str = ""
+    surrealdb_namespace: str = "ecb"
+    surrealdb_database: str = "ecb"
+    surrealdb_username: str = ""
+    surrealdb_password: str = ""
 
     log_level: str = "INFO"
     log_json: bool = True
@@ -43,12 +51,16 @@ class Settings(BaseSettings):
     allowed_hosts: str = "127.0.0.1,localhost"
 
     @property
+    def is_surrealdb(self) -> bool:
+        return self.node_mode == "cloud" and self.cloud_database_backend == "surrealdb"
+
+    @property
     def is_sqlite(self) -> bool:
-        return self.database_url.startswith("sqlite")
+        return not self.is_surrealdb and self.database_url.startswith("sqlite")
 
     @property
     def is_postgres(self) -> bool:
-        return self.database_url.startswith(("postgresql", "postgres"))
+        return not self.is_surrealdb and self.database_url.startswith(("postgresql", "postgres"))
 
     @property
     def allowed_hosts_list(self) -> list[str]:
