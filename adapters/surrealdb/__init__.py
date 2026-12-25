@@ -1,13 +1,14 @@
-"""Native SurrealDB cloud persistence adapter for ECB V0.1.
-
-Requires official `surrealdb` Python SDK (>=2.0,<3). Verified against SurrealDB 2.7.0.
-"""
+"""Native SurrealDB persistence adapter for local-first ECB."""
 
 from adapters.surrealdb.client import SurrealConfig, SurrealDatabase
-from adapters.surrealdb.schema import apply_surrealdb_schema
+from adapters.surrealdb.schema import ECB_TABLES, apply_surrealdb_schema
+from adapters.surrealdb.server import LocalSurrealManager, LocalSurrealServerSpec
 from adapters.surrealdb.uow import SurrealUnitOfWork, make_surreal_uow_factory
 
 __all__ = [
+    "ECB_TABLES",
+    "LocalSurrealManager",
+    "LocalSurrealServerSpec",
     "SurrealConfig",
     "SurrealDatabase",
     "SurrealUnitOfWork",

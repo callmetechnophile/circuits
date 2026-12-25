@@ -29,13 +29,15 @@ class ConfigMergeError(ValueError):
 
 def build_stdio_entry(
     *,
-    database_url: str,
+    surreal_url: str = "ws://127.0.0.1:8010/rpc",
+    namespace: str = "ecb",
+    database: str = "ecb",
     python_executable: str | None = None,
     local_client_id: str = "antigravity-local",
     pythonpath: str | Path | None = None,
     cwd: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Build an Antigravity MCP config entry for local stdio transport.
+    """Build an Antigravity MCP config entry for local stdio transport backed by SurrealDB.
 
     Includes `PYTHONPATH` in `env` so `python -m apps.mcp.main` imports cleanly
     regardless of the host process working directory. Only adds `cwd` when
@@ -52,12 +54,15 @@ def build_stdio_entry(
             "apps.mcp.main",
             "--transport",
             "stdio",
-            "--database-url",
-            database_url,
+            "--surreal-url",
+            surreal_url,
+            "--namespace",
+            namespace,
+            "--database",
+            database,
         ],
         "env": {
             "ECB_LOCAL_CLIENT_ID": local_client_id,
-            "ECB_NODE_MODE": "local",
             "PYTHONPATH": resolved_pythonpath,
         },
     }

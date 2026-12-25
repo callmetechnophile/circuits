@@ -1,4 +1,4 @@
-"""Dependency wiring container for ECB application services."""
+"""Dependency wiring container for local-first ECB backed solely by SurrealDB."""
 
 from __future__ import annotations
 
@@ -6,14 +6,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
 
-from sqlalchemy import Engine
-from sqlalchemy.orm import Session, sessionmaker
-
-from adapters.persistence.database import check_database_health, create_session_factory
-from adapters.persistence.uow import make_uow_factory
-from adapters.postgres import init_postgres_database
-from adapters.sqlite import init_sqlite_database
 from adapters.surrealdb import (
+    LocalSurrealManager,
+    LocalSurrealServerSpec,
     SurrealConfig,
     SurrealDatabase,
     apply_surrealdb_schema,
@@ -35,12 +30,10 @@ from ecb.services.workspace_service import WorkspaceService
 
 @dataclass(slots=True)
 class ServiceContainer:
-    """Holds persistence backend handle and all wired application services."""
+    """Holds the local SurrealDB handle and all wired ECB application services."""
 
     settings: Settings
-    engine: Engine | None
-    session_factory: sessionmaker[Session] | None
-    surreal_db: SurrealDatabase | None
+    surreal_db: SurrealDatabase
     uow_factory: Callable[[], UnitOfWork]
     projects: ProjectService
     workspaces: WorkspaceService
@@ -52,38 +45,41 @@ class ServiceContainer:
     sync: SyncService
     coordination: CoordinationService
     intelligence: IntelligenceService
+    server_manager: LocalSurrealManager | None = None
 
     def uow(self) -> UnitOfWork:
         return self.uow_factory()
 
     def health_check(self) -> bool:
-        if self.surreal_db is not None:
-            return self.surreal_db.health_check()
-        if self.engine is not None:
-            return check_database_health(self.engine)
-        return False
+        return self.surreal_db.health_check()
 
     def close(self) -> None:
-        if self.surreal_db is not None:
-            self.surreal_db.close()
-        if self.engine is not None:
-            self.engine.dispose()
+        self.surreal_db.close()
 
 
 def build_container(
     settings: Settings,
     *,
-    engine: Engine | None = None,
     surreal_db: SurrealDatabase | None = None,
 ) -> ServiceContainer:
-    """Build a ServiceContainer for SQLite, PostgreSQL, or SurrealDB cloud backend."""
-    sf: sessionmaker[Session] | None = None
-    active_surreal: SurrealDatabase | None = surreal_db
+    """Build a ServiceContainer connected to local persistent SurrealDB."""
+    manager: LocalSurrealManager | None = None
+    active_surreal = surreal_db
 
-    if active_surreal is not None:
-        apply_surrealdb_schema(active_surreal)
-        uow_factory = cast(Callable[[], UnitOfWork], make_surreal_uow_factory(active_surreal))
-    elif settings.is_surrealdb:
+    if active_surreal is None:
+        if settings.surrealdb_auto_start:
+            spec = LocalSurrealServerSpec(
+                url=settings.surrealdb_url,
+                namespace=settings.surrealdb_namespace,
+                database=settings.surrealdb_database,
+                username=settings.surrealdb_username,
+                password=settings.surrealdb_password,
+                container_name=settings.surrealdb_container_name,
+                volume_name=settings.surrealdb_volume_name,
+                data_dir=settings.surrealdb_data_dir,
+            )
+            manager = LocalSurrealManager(spec)
+            manager.start()
         cfg = SurrealConfig(
             url=settings.surrealdb_url,
             namespace=settings.surrealdb_namespace,
@@ -92,25 +88,13 @@ def build_container(
             password=settings.surrealdb_password,
         )
         active_surreal = SurrealDatabase(cfg)
-        apply_surrealdb_schema(active_surreal)
-        uow_factory = cast(Callable[[], UnitOfWork], make_surreal_uow_factory(active_surreal))
-    else:
-        if engine is None:
-            if settings.is_sqlite:
-                engine = init_sqlite_database(settings.database_url)
-            elif settings.is_postgres:
-                engine = init_postgres_database(settings.database_url)
-            else:
-                raise ValueError(f"Unsupported database URL scheme: {settings.database_url}")
-        sf = create_session_factory(engine)
-        uow_factory = cast(Callable[[], UnitOfWork], make_uow_factory(sf))
 
+    apply_surrealdb_schema(active_surreal)
+    uow_factory = cast(Callable[[], UnitOfWork], make_surreal_uow_factory(active_surreal))
     project_service = ProjectService(uow_factory)
 
     return ServiceContainer(
         settings=settings,
-        engine=engine,
-        session_factory=sf,
         surreal_db=active_surreal,
         uow_factory=uow_factory,
         projects=project_service,
@@ -123,4 +107,5 @@ def build_container(
         sync=SyncService(uow_factory),
         coordination=CoordinationService(uow_factory),
         intelligence=IntelligenceService(uow_factory),
+        server_manager=manager,
     )

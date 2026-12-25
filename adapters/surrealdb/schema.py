@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from adapters.surrealdb.client import SurrealDatabase
 
-# All 15 canonical ECB tables mirroring PostgreSQL/SQLite 0001_initial_schema.
+# All 15 canonical ECB tables (sync_* tables retained for historical provenance).
 ECB_TABLES: tuple[str, ...] = (
     "projects",
     "workspaces",

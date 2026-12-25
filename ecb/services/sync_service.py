@@ -1,4 +1,9 @@
-"""Application service for sync status inspection, trigger, and conflict workflows."""
+"""Read-only provenance inspection and conflict resolution service.
+
+Cloud-to-local database synchronization is RETIRED in the local-first SurrealDB
+architecture. Historical `sync_events` and `sync_conflicts` remain inspectable
+and conflicts can still be explicitly resolved with an audit trail.
+"""
 
 from __future__ import annotations
 
@@ -11,27 +16,13 @@ from ecb.domain.models import ConflictDTO, utc_now
 from ecb.repositories.interfaces import UnitOfWork
 from ecb.security.context import CallerContext
 from ecb.services._common import record_mutation
-from ecb.synchronization.engine import (
-    CloudInboxProcessor,
-    LocalSyncWorker,
-    SyncRunSummary,
-    SyncTransport,
-)
 
 
 class SyncService:
-    """Provides observable sync status, conflict listing/resolution, and manual sync triggers."""
+    """Exposes historical provenance status and explicit conflict resolution."""
 
-    def __init__(
-        self,
-        uow_factory: Callable[[], UnitOfWork],
-        *,
-        inbox_processor: CloudInboxProcessor | None = None,
-        worker: LocalSyncWorker | None = None,
-    ) -> None:
+    def __init__(self, uow_factory: Callable[[], UnitOfWork]) -> None:
         self._uow_factory = uow_factory
-        self.inbox = inbox_processor or CloudInboxProcessor(uow_factory)
-        self.worker = worker or LocalSyncWorker(uow_factory)
 
     def status(self, caller: CallerContext, *, project_id: str | None = None) -> dict[str, Any]:
         if project_id is not None:
@@ -75,22 +66,12 @@ class SyncService:
                 )
 
         return {
+            "mode": "local-only",
+            "cloud_sync_retired": True,
             "counts": counts,
             "open_conflicts": open_conflicts,
             "failures": failures[:50],
         }
-
-    def trigger(
-        self,
-        caller: CallerContext,
-        transport: SyncTransport,
-        *,
-        project_id: str | None = None,
-        ignore_backoff: bool = False,
-    ) -> SyncRunSummary:
-        if project_id is not None:
-            caller.require_project_access(project_id)
-        return self.worker.run_once(transport, project_id=project_id, ignore_backoff=ignore_backoff)
 
     def list_conflicts(
         self,

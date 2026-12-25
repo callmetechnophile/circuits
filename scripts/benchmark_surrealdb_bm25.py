@@ -346,8 +346,6 @@ def _seed_corpus(
 
     svc = build_container(
         Settings(
-            node_mode="cloud",
-            cloud_database_backend="surrealdb",
             surrealdb_url=db.config.url,
             surrealdb_namespace=db.config.namespace,
             surrealdb_database=db.config.database,
@@ -392,8 +390,7 @@ def _seed_corpus(
                     key=f"ADR-{slug[:3].upper()}-{i + 1:02d}",
                     title=f"Architecture choice for {terms[i % len(terms)]}",
                     rationale=(
-                        f"Selected {rng.choice(ADJECTIVES)} approach "
-                        f"for {terms[i % len(terms)]}."
+                        f"Selected {rng.choice(ADJECTIVES)} approach for {terms[i % len(terms)]}."
                     ),
                 ),
             )
@@ -534,8 +531,6 @@ def _run_benchmark(
 ) -> dict[str, Any]:
     svc = build_container(
         Settings(
-            node_mode="cloud",
-            cloud_database_backend="surrealdb",
             surrealdb_url=db.config.url,
             surrealdb_namespace=db.config.namespace,
             surrealdb_database=db.config.database,
