@@ -4,16 +4,18 @@
 
 ```mermaid
 flowchart TB
-    subgraph Clients["Local Clients"]
-        AG["Google Antigravity (stdio MCP, 36 tools)"]
-        API_C["Local HTTP / Streamable HTTP Clients (127.0.0.1)"]
+    subgraph Clients["Clients"]
+        AG["Google Antigravity (Local STDIO MCP)"]
+        CG["ChatGPT Web"]
+        TUN["OpenAI tunnel-client (Outbound HTTPS:443 only)"]
         CLI["scripts/ecb_backup.py (Manual / OS Scheduler)"]
     end
 
-    subgraph App["ECB Application (Python / FastAPI / Official MCP SDK)"]
-        MCP["FastMCP Server (apps/mcp/)"]
+    subgraph App["ECB Application (Python / FastAPI / mcp==1.30.0)"]
+        MCP_S["FastMCP STDIO (37 tools)"]
+        MCP_H["FastMCP Streamable HTTP /mcp (127.0.0.1:8000)"]
         API["FastAPI Local API (apps/api/)"]
-        SVC["Services + Deterministic Policy Engine (ecb/)"]
+        SVC["Shared Services + Policy Engine (ecb/)"]
         BKP["Encrypted Backup Service (ecb/backup/ — AES-256-GCM)"]
     end
 
@@ -26,14 +28,15 @@ flowchart TB
         GDRIVE["Google Drive (ECB-Backups folder)\nEncrypted .surql.enc + .manifest.json"]
     end
 
-    AG --> MCP
-    API_C --> API
-    API_C --> MCP
+    AG --> MCP_S
+    CG --> TUN
+    TUN --> MCP_H
     CLI --> BKP
-    MCP --> SVC
+    MCP_S --> SVC
+    MCP_H --> SVC
     API --> SVC
     SVC --> SURREAL
-    MCP --> BKP
+    MCP_H --> BKP
     API --> BKP
     BKP --> SURREAL
     KEY -. decrypt/encrypt .-> BKP
