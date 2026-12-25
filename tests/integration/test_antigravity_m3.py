@@ -63,6 +63,7 @@ def test_antigravity_config_merge_is_non_destructive(tmp_path: Path) -> None:
     assert "existing-server" in updated["mcpServers"]
     assert "ecb" in updated["mcpServers"]
     assert updated["mcpServers"]["ecb"]["command"] == "python"
+    assert updated["mcpServers"]["ecb"]["env"]["PYTHONPATH"].endswith("mcp-connector")
 
     # Duplicate entry refuses silent overwrite
     with pytest.raises(ConfigMergeError):

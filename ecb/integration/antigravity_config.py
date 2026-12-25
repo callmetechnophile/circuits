@@ -1,9 +1,13 @@
 """Safe, non-destructive Antigravity global MCP configuration generator and merger.
 
-Verified schema from local Antigravity config (`~/.gemini/antigravity/mcp_config.json`):
+Verified schema from Antigravity docs (`agy-customizations/docs/mcp_servers.md`):
+- Global config location: `~/.gemini/config/mcp_config.json`
 - Top-level object with key `"mcpServers"` mapping server name -> config object.
-- Local stdio server entry uses `"command"`, `"args"`, and optional `"env"`.
-- Remote HTTP server entry uses `"serverUrl"` and optional `"headers"`.
+- Local stdio server entry uses `"command"`, `"args"`, and optional `"env"`
+  (`cwd` is not part of the documented Antigravity stdio schema, so `PYTHONPATH`
+  is set inside `"env"` to guarantee imports work from any working directory).
+- Remote Streamable HTTP server entry uses `"url"` (legacy `"serverUrl"` also accepted)
+  and optional `"headers"`.
 """
 
 from __future__ import annotations
@@ -15,7 +19,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-DEFAULT_CONFIG_PATH = Path.home() / ".gemini" / "antigravity" / "mcp_config.json"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG_PATH = Path.home() / ".gemini" / "config" / "mcp_config.json"
 
 
 class ConfigMergeError(ValueError):
@@ -27,10 +32,20 @@ def build_stdio_entry(
     database_url: str,
     python_executable: str | None = None,
     local_client_id: str = "antigravity-local",
+    pythonpath: str | Path | None = None,
+    cwd: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Build an Antigravity MCP config entry for local stdio transport."""
+    """Build an Antigravity MCP config entry for local stdio transport.
+
+    Includes `PYTHONPATH` in `env` so `python -m apps.mcp.main` imports cleanly
+    regardless of the host process working directory. Only adds `cwd` when
+    explicitly requested by the caller.
+    """
     exe = python_executable or sys.executable
-    return {
+    resolved_pythonpath = (
+        Path(pythonpath).resolve().as_posix() if pythonpath else REPO_ROOT.as_posix()
+    )
+    entry: dict[str, Any] = {
         "command": exe,
         "args": [
             "-m",
@@ -43,8 +58,12 @@ def build_stdio_entry(
         "env": {
             "ECB_LOCAL_CLIENT_ID": local_client_id,
             "ECB_NODE_MODE": "local",
+            "PYTHONPATH": resolved_pythonpath,
         },
     }
+    if cwd is not None:
+        entry["cwd"] = Path(cwd).resolve().as_posix()
+    return entry
 
 
 def build_http_entry(
@@ -54,7 +73,7 @@ def build_http_entry(
 ) -> dict[str, Any]:
     """Build an Antigravity MCP config entry for remote Streamable HTTP transport."""
     return {
-        "serverUrl": server_url,
+        "url": server_url,
         "headers": {
             "Authorization": api_key_placeholder,
         },

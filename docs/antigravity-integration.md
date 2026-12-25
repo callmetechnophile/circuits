@@ -2,10 +2,11 @@
 
 ## Verified Antigravity MCP Configuration Schema
 
-Inspected against the local installation (`~/.gemini/antigravity/mcp_config.json`):
+Per Antigravity's built-in customization docs (`agy-customizations/docs/mcp_servers.md`):
+- **Global config location:** `~/.gemini/config/mcp_config.json` (applies to all sessions).
 - Top-level JSON object with key `mcpServers`.
-- Local `stdio` entries use `command`, `args`, and optional `env`.
-- Remote HTTP entries use `serverUrl` and optional `headers`.
+- Local `stdio` entries use `command`, `args`, and optional `env` (`cwd` is not part of the documented stdio schema, so `build_stdio_entry()` sets `PYTHONPATH` inside `env` to ensure imports work from any working directory).
+- Remote Streamable HTTP entries use `url` (legacy `serverUrl` is also accepted) and optional `headers`.
 
 ## Safe Setup Tool (Non-Destructive Merge)
 
