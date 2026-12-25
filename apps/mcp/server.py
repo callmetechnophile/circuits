@@ -17,7 +17,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
-from ecb.domain.enums import EntityType, OperationType, RecordState
+from ecb.domain.enums import ConflictStatus, EntityType, OperationType, RecordState
 from ecb.domain.exceptions import DomainError
 from ecb.domain.models import (
     ContextRecordCreate,
@@ -36,6 +36,7 @@ from ecb.domain.models import (
 from ecb.logging import log_event
 from ecb.security.context import CallerContext
 from ecb.services.container import ServiceContainer
+from ecb.synchronization.engine import HttpCloudTransport
 
 _logger = logging.getLogger("ecb.mcp")
 
@@ -591,7 +592,92 @@ def create_mcp_server(
                 ]
             },
             project_id=project_id,
-        )  # type: ignore[no-any-return]
+        )
+
+    # ------------------------------------------------------------------
+    # Synchronization & conflict tools
+    # ------------------------------------------------------------------
+
+    @mcp.tool()
+    def sync_status(project_id: str | None = None) -> dict[str, Any]:
+        """Inspect outbox queue counts, failures, and open conflict count."""
+        return _execute_tool(
+            "sync_status",
+            _resolve_caller,
+            lambda c: container.sync.status(c, project_id=project_id),
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def sync_trigger(project_id: str | None = None, ignore_backoff: bool = False) -> dict[str, Any]:
+        """Trigger a sync pass to the configured cloud API URL."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            cloud_url = container.settings.cloud_api_url
+            api_key = container.settings.client_api_key
+            if not cloud_url or not api_key or api_key.startswith("CHANGE_ME"):
+                from ecb.domain.exceptions import ValidationDomainError
+
+                raise ValidationDomainError(
+                    "Cloud sync is not configured (set ECB_CLOUD_API_URL and ECB_CLIENT_API_KEY)."
+                )
+            transport = HttpCloudTransport(cloud_url, api_key)
+            summary = container.sync.trigger(
+                c, transport, project_id=project_id, ignore_backoff=ignore_backoff
+            )
+            return {
+                "attempted": summary.attempted,
+                "acknowledged": summary.acknowledged,
+                "duplicates": summary.duplicates,
+                "conflicts": summary.conflicts,
+                "retried": summary.retried,
+                "dead_lettered": summary.dead_lettered,
+                "out_of_order": summary.out_of_order,
+                "duration_ms": summary.duration_ms,
+                "errors": summary.errors,
+            }
+
+        return _execute_tool("sync_trigger", _resolve_caller, _run, project_id=project_id)
+
+    @mcp.tool()
+    def conflict_list(
+        project_id: str,
+        status: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """List preserved sync/revision conflicts for a project."""
+        st = ConflictStatus(status) if status else None
+        return _execute_tool(
+            "conflict_list",
+            _resolve_caller,
+            lambda c: {
+                "conflicts": [
+                    _dump(cf)
+                    for cf in container.sync.list_conflicts(c, project_id, status=st, limit=limit)
+                ]
+            },
+            project_id=project_id,
+        )
+
+    @mcp.tool()
+    def conflict_resolve(
+        conflict_id: str,
+        resolution_note: str,
+        status: str = "RESOLVED",
+    ) -> dict[str, Any]:
+        """Record an explicit audited resolution for a preserved conflict."""
+        return _execute_tool(
+            "conflict_resolve",
+            _resolve_caller,
+            lambda c: _dump(
+                container.sync.resolve_conflict(
+                    c,
+                    conflict_id,
+                    resolution_note=resolution_note,
+                    status=ConflictStatus(status),
+                )
+            ),
+        )
 
     # ------------------------------------------------------------------
     # Stable Resources (minimal, not duplicating every tool)

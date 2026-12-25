@@ -15,8 +15,9 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from adapters.persistence.database import check_database_health
 from apps.mcp.server import create_mcp_server, current_caller_var
+from contracts.schemas import EventEnvelope
 from ecb.config import Settings
-from ecb.domain.enums import EntityType, OperationType, RecordState
+from ecb.domain.enums import ConflictStatus, EntityType, OperationType, RecordState
 from ecb.domain.exceptions import DomainError
 from ecb.domain.models import (
     ContextRecordCreate,
@@ -37,6 +38,7 @@ from ecb.domain.models import (
 from ecb.logging import log_event
 from ecb.security.context import CallerContext
 from ecb.services.container import ServiceContainer, build_container
+from ecb.synchronization.engine import HttpCloudTransport, IngestOutcome
 
 _logger = logging.getLogger("ecb.api")
 _PUBLIC_PATHS = frozenset({"/health", "/ready", "/openapi.json", "/docs", "/redoc"})
@@ -451,6 +453,81 @@ def create_app(
             limit=limit,
         )
         return {"events": [e.model_dump(mode="json") for e in items]}
+
+    # Sync & conflict routes
+    @router.post("/sync/ingest")
+    def sync_ingest(
+        envelope: EventEnvelope, request: Request, response: Response
+    ) -> dict[str, Any]:
+        caller = _get_caller(request)
+        res = svc.sync.inbox.ingest(caller, envelope)
+        if res.outcome == IngestOutcome.REJECTED:
+            response.status_code = 403 if "authorized" in res.message.lower() else 422
+        return {
+            "event_id": res.event_id,
+            "outcome": res.outcome.value,
+            "message": res.message,
+            "conflict_id": res.conflict_id,
+        }
+
+    @router.get("/sync/status")
+    def sync_status(request: Request, project_id: str | None = None) -> dict[str, Any]:
+        caller = _get_caller(request)
+        return svc.sync.status(caller, project_id=project_id)
+
+    @router.post("/sync/trigger")
+    def sync_trigger(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        if (
+            not svc.settings.cloud_api_url
+            or not svc.settings.client_api_key
+            or svc.settings.client_api_key.startswith("CHANGE_ME")
+        ):
+            raise DomainError(
+                "Cloud sync is not configured (set ECB_CLOUD_API_URL and ECB_CLIENT_API_KEY).",
+                code="VALIDATION_ERROR",
+            )
+        transport = HttpCloudTransport(svc.settings.cloud_api_url, svc.settings.client_api_key)
+        summary = svc.sync.trigger(
+            caller,
+            transport,
+            project_id=payload.get("project_id"),
+            ignore_backoff=bool(payload.get("ignore_backoff", False)),
+        )
+        return {
+            "attempted": summary.attempted,
+            "acknowledged": summary.acknowledged,
+            "duplicates": summary.duplicates,
+            "conflicts": summary.conflicts,
+            "retried": summary.retried,
+            "dead_lettered": summary.dead_lettered,
+            "out_of_order": summary.out_of_order,
+            "duration_ms": summary.duration_ms,
+            "errors": summary.errors,
+        }
+
+    @router.get("/conflicts")
+    def list_conflicts(
+        project_id: str,
+        request: Request,
+        status: ConflictStatus | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        caller = _get_caller(request)
+        items = svc.sync.list_conflicts(caller, project_id, status=status, limit=limit)
+        return {"conflicts": [cf.model_dump(mode="json") for cf in items]}
+
+    @router.post("/conflicts/{conflict_id}/resolve")
+    def resolve_conflict(
+        conflict_id: str, payload: dict[str, Any], request: Request
+    ) -> dict[str, Any]:
+        caller = _get_caller(request)
+        note = str(payload.get("resolution_note", "")).strip()
+        if not note:
+            raise DomainError("resolution_note is required.", code="VALIDATION_ERROR")
+        status = ConflictStatus(payload.get("status", "RESOLVED"))
+        saved = svc.sync.resolve_conflict(caller, conflict_id, resolution_note=note, status=status)
+        return saved.model_dump(mode="json")
 
     app.include_router(router)
     app.add_middleware(ECBAuthAndLoggingMiddleware, container=svc)
