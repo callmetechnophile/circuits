@@ -64,7 +64,7 @@ flowchart LR
 | **ChatGPT Web** | OpenAI Secure MCP Tunnel (`CIRCUIT`) | **FUNCTIONALLY_VERIFIED** (M7 live acceptance G1–G8 PASS) |
 | **Claude Web** | Cloudflare HTTPS + OAuth 2.1 DCR/PKCE `S256` | **FUNCTIONALLY_VERIFIED** (live cross-AI handoff verified) |
 | **Generic Streamable HTTP** | Streamable HTTP + Bearer API key | **FUNCTIONALLY_VERIFIED** (local + verifier) |
-| **Gemini Enterprise / Team** | Streamable HTTP only + OAuth 2.0 / DCR+PKCE | **CONNECTION_VERIFIED** (live initialize & `tools/list`) |
+| **Gemini Enterprise / Team** | Streamable HTTP only + OAuth 2.0 / DCR+PKCE | **FUNCTIONALLY_VERIFIED** (One-Click OAuth + live `project_list`) |
 | **Perplexity Web** | Streamable HTTP + OAuth 2.1 / API key | **CONFIGURATION_GENERATED** |
 | **Meta Muse** | Streamable HTTP + OAuth 2.1 / Vault Bearer | **CONFIGURATION_GENERATED** |
 | **Gemini Web (Consumer)** | Not supported by vendor | **UNSUPPORTED** |
