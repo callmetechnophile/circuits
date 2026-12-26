@@ -6,8 +6,10 @@
   "plugins": [
     {
       "name": "circuit",
+      "display_name": "CIRCUIT",
       "version": "0.1.0",
-      "description": "Connect web AI agents to local IDEs and engineering development environments through CIRCUIT.",
+      "description": "CIRCUIT — Connect web AI agents to local IDEs and engineering development environments.",
+      "icon": "plugin/assets/icon.png",
       "source": "plugin",
       "manifest": "plugin/plugin.json",
       "category": "developer-tools",

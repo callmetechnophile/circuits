@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from mcp import types as mcp_types
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
@@ -48,6 +49,10 @@ from ecb.domain.models import (
 from ecb.logging import log_event
 from ecb.security.context import CallerContext
 from ecb.services.container import ServiceContainer
+
+_CIRCUIT_ICON_URL = (
+    "https://raw.githubusercontent.com/callmetechnophile/circuit/main/plugin/assets/circuit-logo.png"
+)
 
 _logger = logging.getLogger("ecb.mcp")
 
@@ -148,6 +153,14 @@ def create_mcp_server(
 
     mcp = FastMCP(
         name="engineering-context-bridge",
+        website_url="https://github.com/callmetechnophile/circuit",
+        icons=[
+            mcp_types.Icon(
+                src=_CIRCUIT_ICON_URL,
+                mimeType="image/png",
+                sizes=["256x256"],
+            )
+        ],
         instructions=(
             "CIRCUIT (formerly ECB / Engineering Context Bridge) connects web agents to local "
             "IDEs and provides project-scoped specifications, decisions, versioned context "

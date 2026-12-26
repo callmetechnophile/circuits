@@ -23,12 +23,20 @@ def test_plugin_and_marketplace_manifests_valid_and_secret_free() -> None:
     assert mp["plugins"][0]["source"] == "plugin"
     assert "mcp" not in mp["plugins"][0]
 
-    # Verify plugin.json matches exact CIRCUIT description and has no dangling mcp ref
+    # Verify plugin.json matches exact CIRCUIT description and has no dangling/invented fields
     pj = json.loads((REPO_ROOT / "plugin" / "plugin.json").read_text("utf-8"))
     assert pj["name"] == "circuit"
     assert "Connect web AI agents to local IDEs" in pj["description"]
+    assert isinstance(pj["author"], dict) and pj["author"]["name"] == "callmetechnophile"
+    assert "icon" not in pj  # Agent Plugins discovers assets/icon.png structurally
     assert "mcp" not in pj
     assert not (REPO_ROOT / "plugin" / "mcp.json").exists()
+    assert meta["logo"]["width"] == 256
+    assert meta["logo"]["height"] == 256
+    assert meta["logo"]["has_transparency"] is True
+    assert meta["logo"]["bytes"] < 10_240
+    assert mp["plugins"][0]["display_name"] == "CIRCUIT"
+    assert mp["plugins"][0]["icon"] == "plugin/assets/icon.png"
 
 
 def test_reproducible_plugin_zip_is_byte_for_byte_deterministic(tmp_path: Path) -> None:
@@ -41,6 +49,9 @@ def test_reproducible_plugin_zip_is_byte_for_byte_deterministic(tmp_path: Path) 
     with zipfile.ZipFile(zip_a) as zf:
         names = set(zf.namelist())
         assert "plugin.json" in names
+        assert "assets/icon.png" in names
+        assert "assets/circuit-logo.png" in names
+        assert "assets/circuit-concept.png" in names
         assert "skills/circuit/SKILL.md" in names
         assert "mcp.json" not in names
 

@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="plugin/assets/circuit-logo.png" width="96" height="96" alt="CIRCUIT Logo" />
+</p>
+
 # CIRCUIT
 
 > **A tool that connects web agents to local IDEs.**
@@ -60,7 +64,7 @@ flowchart LR
 | **ChatGPT Web** | OpenAI Secure MCP Tunnel (`CIRCUIT`) | **FUNCTIONALLY_VERIFIED** (M7 live acceptance G1–G8 PASS) |
 | **Claude Web** | Cloudflare HTTPS + OAuth 2.1 DCR/PKCE `S256` | **FUNCTIONALLY_VERIFIED** (live cross-AI handoff verified) |
 | **Generic Streamable HTTP** | Streamable HTTP + Bearer API key | **FUNCTIONALLY_VERIFIED** (local + verifier) |
-| **Gemini Enterprise / Team** | Streamable HTTP only + OAuth 2.0 | **CONFIGURATION_GENERATED** |
+| **Gemini Enterprise / Team** | Streamable HTTP only + OAuth 2.0 / DCR+PKCE | **CONNECTION_VERIFIED** (live initialize & `tools/list`) |
 | **Perplexity Web** | Streamable HTTP + OAuth 2.1 / API key | **CONFIGURATION_GENERATED** |
 | **Meta Muse** | Streamable HTTP + OAuth 2.1 / Vault Bearer | **CONFIGURATION_GENERATED** |
 | **Gemini Web (Consumer)** | Not supported by vendor | **UNSUPPORTED** |
@@ -71,7 +75,7 @@ Full matrix: [`ecb/m8-platform-compatibility-matrix.md`](ecb/m8-platform-compati
 
 ## Installation & Distribution
 
-- **Perplexity Computer:** Upload `circuit-plugin-v0.1.0.zip` (built via `python scripts/package_plugin.py --out-dir dist`) or point repository discovery at [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json). Requires remote HTTPS `/mcp` (`apps/api/oauth_gateway.py` behind an outbound tunnel — never exposes local DB/IDE ports).
+- **Perplexity Computer:** Upload `circuit-perplexity-plugin-v0.1.0.zip` (built via `python scripts/package_plugin.py --out-dir dist`) or point repository discovery at [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json). Requires remote HTTPS `/mcp` (`apps/api/oauth_gateway.py` behind an outbound tunnel — never exposes local DB/IDE ports).
 - **Antigravity / Claude Code / Cursor / VS Code:**
   ```powershell
   # Windows (PowerShell) — dry run first, creates backups, preserves other MCP servers

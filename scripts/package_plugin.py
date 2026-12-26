@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import re
+import struct
 import tempfile
 import zipfile
 from pathlib import Path
@@ -20,6 +21,9 @@ _RESERVED_NAMES = frozenset({"user", "org", "project", "global", "space", "built
 _ALLOWED_PLUGIN_JSON_KEYS = frozenset(
     {"name", "version", "description", "author", "homepage", "repository", "license", "keywords"}
 )
+_BINARY_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico"})
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_LEGACY_BRAND_RE = re.compile(r"\bECB\b|Engineering Context Bridge", re.IGNORECASE)
 _FORBIDDEN_NAMES = frozenset({".git", "node_modules", "__pycache__", ".env", ".DS_Store"})
 _MAX_BYTES = 20 * 1024 * 1024  # 20 MiB Perplexity upload limit
 _SECRET_RE = re.compile(
@@ -70,17 +74,55 @@ def _validate_optional_mcp_json(mcp_json_path: Path) -> None:
         raise ValueError("plugin/mcp.json must not point to localhost.")
 
 
+def validate_png_asset(
+    path: Path, *, expected_size: tuple[int, int] | None = None, require_transparency: bool = False
+) -> dict[str, Any]:
+    """Validate PNG signature, dimensions, and transparency without external image libraries."""
+    raw = path.read_bytes()
+    if len(raw) < 33 or raw[:8] != _PNG_MAGIC:
+        raise ValueError(f"{path} is not a valid PNG file.")
+    ihdr_len = struct.unpack(">I", raw[8:12])[0]
+    if ihdr_len != 13 or raw[12:16] != b"IHDR":
+        raise ValueError(f"{path} has a malformed PNG IHDR chunk.")
+    width, height, _depth, color_type = struct.unpack(">IIBB", raw[16:26])
+    if expected_size is not None and (width, height) != expected_size:
+        raise ValueError(f"{path} dimensions {width}x{height} != expected {expected_size}.")
+    has_transparency = color_type in (4, 6) or (b"tRNS" in raw)
+    if require_transparency and not has_transparency:
+        raise ValueError(f"{path} must preserve transparency (alpha channel or tRNS chunk).")
+    return {
+        "width": width,
+        "height": height,
+        "color_type": color_type,
+        "has_transparency": has_transparency,
+        "bytes": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+    }
+
+
 def validate_distribution(repo_root: Path) -> dict[str, Any]:
-    """Validate marketplace.json, plugin.json, SKILL.md, optional mcp.json, and secret hygiene."""
+    """Validate marketplace.json, plugin.json, assets, SKILL.md, optional mcp.json, and secrets."""
     marketplace_path = repo_root / ".agents" / "plugins" / "marketplace.json"
     plugin_dir = repo_root / "plugin"
     plugin_json_path = plugin_dir / "plugin.json"
     mcp_json_path = plugin_dir / "mcp.json"
     skill_path = plugin_dir / "skills" / "circuit" / "SKILL.md"
+    logo_path = plugin_dir / "assets" / "circuit-logo.png"
+    icon_path = plugin_dir / "assets" / "icon.png"
+    concept_path = plugin_dir / "assets" / "circuit-concept.png"
 
-    for p in (marketplace_path, plugin_json_path, skill_path):
+    for p in (marketplace_path, plugin_json_path, skill_path, logo_path, icon_path):
         if not p.is_file():
             raise FileNotFoundError(f"Required plugin distribution file missing: {p}")
+
+    logo_meta = validate_png_asset(logo_path, expected_size=(256, 256), require_transparency=True)
+    icon_meta = validate_png_asset(icon_path, expected_size=(256, 256), require_transparency=True)
+    if logo_meta["sha256"] != icon_meta["sha256"]:
+        raise ValueError(
+            "plugin/assets/icon.png must match plugin/assets/circuit-logo.png byte-for-byte."
+        )
+    if concept_path.is_file():
+        validate_png_asset(concept_path)
 
     mp = _read_json(marketplace_path)
     plugins = mp.get("plugins")
@@ -109,10 +151,17 @@ def validate_distribution(repo_root: Path) -> dict[str, Any]:
     _validate_optional_mcp_json(mcp_json_path)
     _check_skill_frontmatter(skill_path)
 
+    # Check user-facing plugin metadata has no legacy ECB branding
+    for meta_file in (plugin_json_path, plugin_dir / "README.md"):
+        if meta_file.is_file() and _LEGACY_BRAND_RE.search(meta_file.read_text(encoding="utf-8")):
+            raise ValueError(f"Legacy ECB branding found in user-facing metadata: {meta_file}")
+
     # Scan every file in plugin/ and marketplace.json for forbidden entries or secrets
     for f in [marketplace_path, *sorted(p for p in plugin_dir.rglob("*") if p.is_file())]:
         if any(part in _FORBIDDEN_NAMES for part in f.parts):
             raise ValueError(f"Forbidden file inside plugin package: {f}")
+        if f.suffix.lower() in _BINARY_SUFFIXES:
+            continue
         txt = f.read_text(encoding="utf-8")
         if _SECRET_RE.search(txt):
             raise ValueError(f"Potential secret detected in distributable file: {f}")
@@ -122,6 +171,7 @@ def validate_distribution(repo_root: Path) -> dict[str, Any]:
         "version": version,
         "plugin_dir": plugin_dir,
         "has_remote_mcp": mcp_json_path.is_file(),
+        "logo": logo_meta,
     }
 
 
@@ -156,14 +206,32 @@ def verify_zip_archive(zip_path: Path) -> dict[str, Any]:
         uncompressed = sum(i.file_size for i in zf.infolist())
         if uncompressed >= _MAX_BYTES:
             raise ValueError(f"Uncompressed size exceeds 20 MiB limit: {uncompressed} bytes")
-        if "plugin.json" not in names or "skills/circuit/SKILL.md" not in names:
-            raise ValueError("ZIP must place plugin.json and skills/circuit/SKILL.md at root.")
+        if (
+            "plugin.json" not in names
+            or "skills/circuit/SKILL.md" not in names
+            or "assets/icon.png" not in names
+            or "assets/circuit-logo.png" not in names
+        ):
+            raise ValueError(
+                "ZIP must place plugin.json, assets/icon.png, assets/circuit-logo.png, "
+                "and skills/circuit/SKILL.md at root."
+            )
         if any(n.startswith(("circuit-perplexity-plugin/", "plugin/")) for n in names):
             raise ValueError("ZIP must not wrap files inside an enclosing top-level folder.")
         with tempfile.TemporaryDirectory() as tmp:
             zf.extractall(tmp)
             pj = _read_json(Path(tmp) / "plugin.json")
             _check_skill_frontmatter(Path(tmp) / "skills" / "circuit" / "SKILL.md")
+            validate_png_asset(
+                Path(tmp) / "assets" / "circuit-logo.png",
+                expected_size=(256, 256),
+                require_transparency=True,
+            )
+            validate_png_asset(
+                Path(tmp) / "assets" / "icon.png",
+                expected_size=(256, 256),
+                require_transparency=True,
+            )
     return {
         "files": names,
         "file_count": len(names),

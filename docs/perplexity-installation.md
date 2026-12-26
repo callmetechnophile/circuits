@@ -10,7 +10,7 @@
    ```powershell
    Get-FileHash dist\circuit-perplexity-plugin-v0.1.0.zip -Algorithm SHA256
    ```
-3. In **Perplexity Computer → Plugins**, upload **`circuit-perplexity-plugin-v0.1.0.zip`** directly (archive files sit at ZIP root: `plugin.json`, `README.md`, `LICENSE`, `skills/circuit/SKILL.md`; well under the 20 MiB limit).
+3. In **Perplexity Computer → Plugins**, upload **`circuit-perplexity-plugin-v0.1.0.zip`** directly (archive files sit at ZIP root: `plugin.json`, `README.md`, `LICENSE`, `assets/icon.png`, `assets/circuit-logo.png`, `assets/circuit-concept.png`, `skills/circuit/SKILL.md`; well under the 20 MiB limit).
 4. Once uploaded, Perplexity registers the skill as **`circuit:circuit`**.
 
 Alternatively, import directly from GitHub:

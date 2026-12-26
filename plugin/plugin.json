@@ -1,8 +1,11 @@
 {
   "name": "circuit",
   "version": "0.1.0",
-  "description": "Connect web AI agents to local IDEs and development environments through CIRCUIT.",
-  "author": "callmetechnophile",
+  "description": "CIRCUIT — Connect web AI agents to local IDEs and engineering development environments.",
+  "author": {
+    "name": "callmetechnophile",
+    "url": "https://github.com/callmetechnophile/circuit"
+  },
   "homepage": "https://github.com/callmetechnophile/circuit",
   "repository": "https://github.com/callmetechnophile/circuit",
   "license": "MIT",
