@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "engineering-context-bridge"
 version = "0.1.0"
-description = "ECB (Engineering Context Bridge) — persistent, versioned, auditable engineering context infrastructure"
-readme = "ecb/README.md"
+description = "CIRCUIT — A tool that connects web agents to local IDEs."
+readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
@@ -19,6 +19,11 @@ dependencies = [
     "httpx>=0.27,<1",
     "mcp>=1.8,<2",
 ]
+
+[project.urls]
+Homepage = "https://github.com/callmetechnophile/circuit"
+Repository = "https://github.com/callmetechnophile/circuit"
+Issues = "https://github.com/callmetechnophile/circuit/issues"
 
 [project.optional-dependencies]
 dev = [

@@ -135,7 +135,7 @@ def create_oauth_gateway_app(
             return False
 
     app = FastAPI(
-        title="ECB OAuth 2.1 MCP Gateway",
+        title="CIRCUIT OAuth 2.1 MCP Gateway",
         version="0.1.0",
         docs_url=None,
         redoc_url=None,
@@ -243,7 +243,7 @@ def create_oauth_gateway_app(
         esc_scope = html.escape(scope, quote=True)
         esc_state = html.escape(state, quote=True)
         page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
-<title>Authorize ECB MCP Access</title>
+<title>Authorize CIRCUIT MCP Access</title>
 <style>body{{font-family:system-ui,sans-serif;background:#0b0e14;color:#e6edf3;padding:40px;}}
 .box{{max-width:460px;margin:0 auto;background:#131823;border:1px solid #263042;
 border-radius:10px;padding:24px;}}
@@ -252,7 +252,7 @@ border:1px solid #263042;border-radius:6px;box-sizing:border-box;}}
 button{{width:100%;padding:10px;background:#1f6feb;color:#fff;border:none;
 border-radius:6px;font-weight:600;cursor:pointer;}}
 .muted{{color:#93a1b5;font-size:12px;word-break:break-all;}}</style></head>
-<body><div class="box"><h2>Authorize ECB MCP Connector</h2>
+<body><div class="box"><h2>Authorize CIRCUIT MCP Connector</h2>
 <p>Client: <strong>{display_client}</strong></p>
 <p class="muted">Callback: {display_uri}</p>
 <p class="muted">Scope: {html.escape(scope)}</p>
@@ -262,7 +262,7 @@ border-radius:6px;font-weight:600;cursor:pointer;}}
 <input type="hidden" name="code_challenge" value="{esc_cc}"/>
 <input type="hidden" name="scope" value="{esc_scope}"/>
 <input type="hidden" name="state" value="{esc_state}"/>
-<label>Enter a scoped non-admin ECB API key to authorize:</label>
+<label>Enter a scoped non-admin CIRCUIT API key to authorize:</label>
 <input type="password" name="ecb_api_key" placeholder="ecb_key_..." required/>
 <button type="submit">Approve &amp; Authorize</button>
 </form></div></body></html>"""

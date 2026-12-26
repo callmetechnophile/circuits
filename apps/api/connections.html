@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>ECB — Universal MCP Connections (M8)</title>
+<title>CIRCUIT — Universal MCP Connections</title>
 <style>
   :root {
     --bg: #0b0e14; --panel: #131823; --panel-2: #19202e; --border: #263042;
@@ -45,11 +45,11 @@
 <body>
 <header>
   <div>
-    <h1>ECB — Universal MCP Connections (M8)</h1>
-    <div class="sub">Local persistent SurrealDB authority · Zero secrets in shareable URLs · Copy-paste endpoint generator</div>
+    <h1>CIRCUIT — Universal MCP Connections</h1>
+    <div class="sub">Connect web agents to local IDEs · Local SurrealDB authority · Zero secrets in shareable URLs</div>
   </div>
   <div class="auth-bar">
-    <input id="apiKey" type="password" placeholder="Admin ECB Bearer key (in-session only)" style="width:270px" />
+    <input id="apiKey" type="password" placeholder="CIRCUIT admin Bearer key (session only)" style="width:270px" />
     <button class="primary" onclick="loadAll()">Connect</button>
   </div>
 </header>
@@ -57,7 +57,7 @@
   <aside>
     <div class="card">
       <div style="font-weight:600;margin-bottom:10px">AI Platforms</div>
-      <div id="platformList"><div class="muted">Enter your ECB admin Bearer key and click Connect.</div></div>
+      <div id="platformList"><div class="muted">Enter your CIRCUIT admin Bearer key and click Connect.</div></div>
     </div>
   </aside>
   <section>
@@ -98,7 +98,7 @@ function copyText(text, btn) {
   if (btn) { const orig = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = orig, 1200); }
 }
 async function loadAll() {
-  if (!token()) return alert('Enter your ECB admin Bearer key first.');
+  if (!token()) return alert('Enter your CIRCUIT admin Bearer key first.');
   sessionStorage.setItem('ecb_m8_tok', token());
   const data = await api('/api/v1/connections/platforms');
   PLATFORMS = data.platforms || [];

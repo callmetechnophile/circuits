@@ -1,4 +1,6 @@
-# ECB Dual-Transport MCP Server and HTTP API (M7)
+# CIRCUIT Dual-Transport MCP Server & HTTP API
+
+> **Canonical identity:** **CIRCUIT** — *A tool that connects web agents to local IDEs.* *(Formerly ECB / Engineering Context Bridge.)*
 
 ## SDK Verification
 

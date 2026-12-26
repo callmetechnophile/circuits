@@ -1,6 +1,8 @@
-# ECB Architecture (Local-First SurrealDB + Encrypted Google Drive Backup)
+# CIRCUIT Architecture (Local-First SurrealDB + Multi-Agent MCP Connectivity)
 
-> **Status on `feature/ecb-local-surrealdb`:** Cloud database synchronization, PostgreSQL, SQLAlchemy, and Alembic are **retired**. A single local, persistent, disk-backed **SurrealDB** instance is the sole authoritative application database. Google Drive (via the installed Antigravity `gdrive` plugin CLI) serves strictly as an external encrypted backup destination for disaster recovery.
+> **Canonical identity:** **CIRCUIT** — *A tool that connects web agents to local IDEs.* *(Formerly ECB / Engineering Context Bridge; legacy identifiers preserved per [`docs/rebranding-audit.md`](rebranding-audit.md).)*
+
+> **Status:** Cloud database synchronization, PostgreSQL, SQLAlchemy, and Alembic are **retired**. A single local, persistent, disk-backed **SurrealDB** instance is the sole authoritative application database. Google Drive (via the installed Antigravity `gdrive` plugin CLI) serves strictly as an external encrypted backup destination for disaster recovery.
 
 ```mermaid
 flowchart TB
@@ -11,7 +13,7 @@ flowchart TB
         CLI["scripts/ecb_backup.py (Manual / OS Scheduler)"]
     end
 
-    subgraph App["ECB Application (Python / FastAPI / mcp==1.30.0)"]
+    subgraph App["CIRCUIT Application (Python / FastAPI / mcp==1.30.0)"]
         MCP_S["FastMCP STDIO (37 tools)"]
         MCP_H["FastMCP Streamable HTTP /mcp (127.0.0.1:8000)"]
         API["FastAPI Local API (apps/api/)"]

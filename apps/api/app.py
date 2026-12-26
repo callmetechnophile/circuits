@@ -238,7 +238,7 @@ def create_app(
                 svc.close()
 
     app = FastAPI(
-        title="ECB — Engineering Context Bridge API",
+        title="CIRCUIT API — Connect Web Agents to Local IDEs",
         version="0.1.0",
         lifespan=lifespan,
     )
@@ -266,7 +266,13 @@ def create_app(
     # Health & Readiness (unauthenticated)
     @app.get("/health")
     def health() -> dict[str, Any]:
-        return {"status": "ok", "service": "ecb", "mode": "local-only", "database": "surrealdb"}
+        return {
+            "status": "ok",
+            "product": "circuit",
+            "service": "ecb",
+            "mode": "local-only",
+            "database": "surrealdb",
+        }
 
     @app.get("/connections", include_in_schema=False)
     def connections_page() -> Response:

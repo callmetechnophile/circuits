@@ -149,8 +149,9 @@ def create_mcp_server(
     mcp = FastMCP(
         name="engineering-context-bridge",
         instructions=(
-            "ECB (Engineering Context Bridge) provides project-scoped specifications, decisions, "
-            "versioned context records, handoffs, implementation/test reports, and audit history. "
+            "CIRCUIT (formerly ECB / Engineering Context Bridge) connects web agents to local "
+            "IDEs and provides project-scoped specifications, decisions, versioned context "
+            "records, handoffs, implementation/test reports, and audit history. "
             "Always identify the target project explicitly via project_list/project_get. "
             "Frozen decisions and specifications are immutable and require explicit supersession. "
             "Cloud database sync is retired; local persistent SurrealDB is the sole authority."

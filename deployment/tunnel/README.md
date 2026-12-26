@@ -1,6 +1,6 @@
-# OpenAI Secure MCP Tunnel Setup (`openai/tunnel-client`)
+# CIRCUIT — OpenAI Secure MCP Tunnel Setup (`openai/tunnel-client`)
 
-ECB exposes a loopback-only Streamable HTTP MCP endpoint at `http://127.0.0.1:8000/mcp` (configurable via `ECB_MCP_PATH`). OpenAI's official **`tunnel-client`** forwards queued requests from ChatGPT Web over **outbound HTTPS:443 only** — no inbound firewall ports and no public database exposure.
+CIRCUIT exposes a loopback-only Streamable HTTP MCP endpoint at `http://127.0.0.1:8000/mcp` (configurable via `ECB_MCP_PATH`). OpenAI's official **`tunnel-client`** forwards queued requests from ChatGPT Web over **outbound HTTPS:443 only** — no inbound firewall ports and no public database exposure.
 
 ## Prerequisites (External to Repo)
 
