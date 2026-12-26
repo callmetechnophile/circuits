@@ -64,6 +64,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/circuit-plugin-*.zip
+            dist/circuit-perplexity-plugin-*.zip
             dist/SHA256SUMS.txt
           generate_release_notes: true
