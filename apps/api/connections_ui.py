@@ -188,7 +188,11 @@ button{{width:100%;padding:12px;background:#238636;color:#fff;border:none;
 border-radius:6px;font-weight:600;font-size:14px;cursor:pointer;margin-top:12px;}}
 button:hover{{background:#2ea043;}}
 .muted{{color:#93a1b5;font-size:12px;word-break:break-all;margin:4px 0;}}</style></head>
-<body><div class="box"><h2>Approve CIRCUIT Connection</h2>
+<body><div class="box">
+<div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+<img src="https://raw.githubusercontent.com/callmetechnophile/circuit/main/plugin/assets/circuit-logo.png"
+ width="40" height="40" alt="CIRCUIT Logo" style="border-radius:6px;"/>
+<h2 style="margin:0;">Approve CIRCUIT Connection</h2></div>
 <p>Client: <strong>{html.escape(client)}</strong></p>
 <p class="muted">Callback: {html.escape(redirect)}</p>
 <p class="muted">Scope: {html.escape(scope)}</p>

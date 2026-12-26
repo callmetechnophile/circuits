@@ -167,7 +167,7 @@ async def test_local_m7_tool_discovery_schema_and_read_write_audit_integrity(
 
             async def _run_reads_and_discovery(session: ClientSession, init: Any) -> str:
                 # G3 local: negotiated protocol info
-                assert init.serverInfo.name == "engineering-context-bridge"
+                assert init.serverInfo.name == "CIRCUIT"
                 assert init.protocolVersion
 
                 # G4 local: schema validity & zero secret/path leakage

@@ -200,7 +200,7 @@ async def test_gemini_connected_apps_static_oauth_full_lifecycle_and_revocation(
                 ClientSession(read, write) as session,
             ):
                 init = await session.initialize()
-                assert init.serverInfo.name == "engineering-context-bridge"
+                assert init.serverInfo.name == "CIRCUIT"
                 tools = await session.list_tools()
                 assert len(tools.tools) == 37
 

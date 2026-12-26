@@ -271,7 +271,7 @@ async def test_oauth_gateway_route_isolation_dcr_pkce_and_mcp_proxy(
                 ClientSession(read, write) as session,
             ):
                 init = await session.initialize()
-                assert init.serverInfo.name == "engineering-context-bridge"
+                assert init.serverInfo.name == "CIRCUIT"
                 tools = await session.list_tools()
                 assert len(tools.tools) == 37
                 plist = json.loads((await session.call_tool("project_list", {})).content[0].text)

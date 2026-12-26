@@ -152,7 +152,7 @@ def create_mcp_server(
     )
 
     mcp = FastMCP(
-        name="engineering-context-bridge",
+        name="CIRCUIT",
         website_url="https://github.com/callmetechnophile/circuit",
         icons=[
             mcp_types.Icon(

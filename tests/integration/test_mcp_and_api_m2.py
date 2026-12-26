@@ -146,7 +146,7 @@ def test_api_health_ready_auth_and_isolation(
                 },
             )
             assert r_mcp.status_code == 200, r_mcp.text
-            assert "engineering-context-bridge" in r_mcp.text
+            assert '"name":"CIRCUIT"' in r_mcp.text
             r_tools = client.post(
                 "/mcp",
                 headers={
