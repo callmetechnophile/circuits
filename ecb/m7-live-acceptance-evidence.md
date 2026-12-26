@@ -37,7 +37,7 @@ Sanitized artifact list in `D:\Packages\tunnel-client-v0.0.23\`:
 | G2-03 | Verify host TCP listener bindings | Loopback `127.0.0.1` only | `127.0.0.1:8010 Listen` (SurrealDB), `127.0.0.1:8000 Listen` (ECB API); zero `0.0.0.0` host listeners | PASS |
 | G2-04 | `scripts/ecb_tunnel.py check` with live local API | Reports only missing OpenAI creds | `local_ready.ok: true`, `tunnel_client_binary` found, blockers: `CONTROL_PLANE_TUNNEL_ID` and `CONTROL_PLANE_API_KEY` not set (exit `2`) | PASS |
 | G2-05 | Official `tunnel-client.exe doctor --explain` | Confirms missing tunnel ID | `CHECK tunnel_id FAIL` (`EXIT_CODE 2`), all help URLs valid | PASS |
-| G2-06 | Live OpenAI tunnel provisioning & outbound connection | Provisioned `tunnel_id` connected | Env vars absent (`CONTROL_PLANE_TUNNEL_ID=False`, `CONTROL_PLANE_API_KEY=False`, `ECB_TUNNEL_ID=False`, `OPENAI_API_KEY=False`) | BLOCKED |
+| G2-06 | Live OpenAI tunnel provisioning & outbound connection | Provisioned `tunnel_id` connected | `CIRCUIT` (`tunnel_6b2ef62b3ac08191a0cba67053d8a46d`, `https://api.openai.com/v1/tunnel/tunnel_6b2ef62b3ac08191a0cba67053d8a46d`) authenticated (`exit 0`), `scripts/ecb_tunnel.py check` `ready_to_start: true` (`exit 0`), `/healthz`=`live`, `/readyz`=`ready`, all listeners loopback (`127.0.0.1:8000`, `8010`, `8090`) | PASS |
 
 Sanitized G2 API logs (`.ecb/m7_api_g2_err.log`):
 ```text
@@ -56,10 +56,10 @@ Clean shutdown verified: `PORT_8000_CLEAN=TRUE`.
 
 | Test ID | Scope | Check | Actual | Status |
 |---|---|---|---|---|
-| G3-LIVE | LIVE ChatGPT Web | Configure provisioned tunnel & initialize MCP from ChatGPT Web | Depends on G2 (`CONTROL_PLANE_TUNNEL_ID`, `CONTROL_PLANE_API_KEY`) | BLOCKED |
-| G4-LIVE | LIVE ChatGPT Web | Discover ECB tools inside ChatGPT Web | Depends on G3-LIVE | BLOCKED |
-| G5-LIVE | LIVE ChatGPT Web | Read persistent SurrealDB records from ChatGPT Web | Depends on G4-LIVE | BLOCKED |
-| G6-LIVE | LIVE ChatGPT Web | Authorized write & audit check from ChatGPT Web | Depends on G4-LIVE | BLOCKED |
+| G3-LIVE | LIVE ChatGPT Web | Configure provisioned tunnel & initialize MCP from ChatGPT Web | Initialized via `CIRCUIT` (`protocol_version=2025-11-25`, `server_name=engineering-context-bridge`, `server_version=1.30.0`, `client_id="chatgpt-web-m7"`, `POST /mcp -> 200`/`202`) | PASS |
+| G4-LIVE | LIVE ChatGPT Web | Discover ECB tools inside ChatGPT Web | `ListToolsRequest` `POST /mcp -> 200` (`19.57 ms`, `client_id="chatgpt-web-m7"`) | PASS |
+| G5-LIVE | LIVE ChatGPT Web | Read persistent SurrealDB records from ChatGPT Web | `project_list`, `context_search`, `decision_list`, `conflict_list` all **PASS** on `ecb-m7-live-validation` (`de3699f8-0035-4eaa-ac1c-09a1fbf5c6d7`) | PASS |
+| G6-LIVE | LIVE ChatGPT Web | Authorized write, frozen-decision rejection & audit check from ChatGPT Web | Created handoff `7058fb6b-1818-45ce-bb15-2fc6f067e212` (`author_client_id="chatgpt-web-m7"`, `origin="http"`, audit `2026-12-26T08:23:38.468162+00:00`); `decision_transition` `FROZEN`→`DRAFT` rejected with `INVALID_TRANSITION`; decision unchanged (`FROZEN`, rev 4); `PROJECT_AUDIT_COUNT=8` | PASS |
 | G3-LOCAL | LOCAL HTTP `/mcp` | `streamable_http_client` initialize & protocol negotiation | `engineering-context-bridge`, valid `protocolVersion` (`test_local_m7_tool_discovery_schema_and_read_write_audit_integrity`) | PASS |
 | G4-LOCAL | LOCAL HTTP `/mcp` | 37-tool discovery, valid object schemas, zero secret/path regex hits | 37 tools (`decision_list` present; `sync_trigger`, `shell_exec`, `sql_query` absent); zero regex leaks | PASS |
 | G5-LOCAL | LOCAL HTTP `/mcp` | Reads: `project_get`, `context_search`, `context_history`, `decision_list`, `decision_get`, `conflict_list` + API restart | All matched persistent SurrealDB before & after uvicorn restart | PASS |
@@ -95,6 +95,17 @@ Clean shutdown verified: `PORT_8000_CLEAN=TRUE`.
 | G8-02 | Cross-transport HTTP write → STDIO read (after HTTP server stopped) | Exact handoff & `author_client_id="g8-http-agent"` | Verified on persistent SurrealDB | PASS |
 | G8-03 | STDIO write → SurrealDB visibility & origin provenance | `origin="stdio"`, `author_client_id="antigravity-g8-stdio"` | Verified | PASS |
 | G8-04 | Existing Antigravity M2/M3/M6/M7 regression tests | All pass | Included in `70 passed, 0 failed` | PASS |
+| G8-05 | LIVE ChatGPT Web write → real STDIO subprocess read | Exact handoff & frozen decision | `handoff_get("7058fb6b-1818-45ce-bb15-2fc6f067e212")` returned `STDIO_IS_ERROR: False`, `author_client_id="chatgpt-web-m7"`, `origin="http"`; `decision_get` returned `FROZEN`, rev `4` | PASS |
+
+Sanitized live ChatGPT Web audit & parity evidence (`2026-12-26T08:20Z–08:24Z`):
+```text
+SURREAL_HANDOFF: {"id": "7058fb6b-1818-45ce-bb15-2fc6f067e212", "project_id": "de3699f8-0035-4eaa-ac1c-09a1fbf5c6d7", "title": "Live ChatGPT Web M7 Test", "summary": "End-to-end write verified through OpenAI Secure MCP Tunnel.", "status": "OPEN", "target_client": "antigravity", "revision": 1, "author_client_id": "chatgpt-web-m7", "origin": "http"}
+SURREAL_DECISION: {"id": "55ef7cff-6a5c-4a58-a8c5-5dd73e221d93", "key": "ADR-M7-LIVE-1", "state": "FROZEN", "revision": 4}
+PROJECT_AUDIT_COUNT: 8
+AUDIT: 2026-12-26T08:23:38.468162+00:00 chatgpt-web-m7 http CREATE handoff 7058fb6b-1818-45ce-bb15-2fc6f067e212
+STDIO_IS_ERROR: False (antigravity-m7-live-parity)
+```
+*(Note: OpenAI sends a benign pre-flight `rpc_method=server/discover` probe returning `400` before falling back to standard MCP `initialize` → `200`, `notifications/initialized` → `202`, `tools/list`/`tools/call` → `200`.)*
 
 ---
 

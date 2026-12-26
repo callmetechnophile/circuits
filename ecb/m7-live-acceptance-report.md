@@ -2,7 +2,7 @@
 
 **Execution Date:** 2026-12-26  
 **Repository:** `https://github.com/callmetechnophile/circuits`  
-**Branch:** `feature/ecb-chatgpt-tunnel` (prior implementation commits: `681a14b`, `bc05938`, `be140d6`)  
+**Branch:** `feature/ecb-chatgpt-tunnel` (prior commits: `681a14b`, `bc05938`, `be140d6`, `6069f10`)  
 **Environment:** Windows NT 10.0.29728.0 (AMD64), Python 3.14.11, `mcp==1.30.0`, `surrealdb==2.0.0`, SurrealDB `2.7.0` (`rocksdb://`, loopback `127.0.0.1:8010`), `openai/tunnel-client` `v0.0.23` (`72a71696e39463b60e1b9a9eb87fe98d75c3aec1`)  
 **Sole Authoritative Database:** Local persistent SurrealDB (`ecb-surreal-local`)
 
@@ -10,11 +10,9 @@
 
 ## 1. Final Acceptance Decision
 
-> **Decision: `M7 CONDITIONALLY ACCEPTED`**
+> **Decision: `M7 ACCEPTED`**
 >
-> All local implementation, `openai/tunnel-client` `v0.0.23` binary installation/integrity checks (G1), local security & isolation negative controls (G7), Antigravity STDIO regression & dual-transport parity (G8), and automated verification (`70/70` pytest, `ruff`, `mypy`) **PASS** with zero critical or high-severity security findings.
->
-> Live OpenAI tunnel provisioning and ChatGPT Web end-to-end verification (G2–G6) are **`BLOCKED`** solely by missing external OpenAI Platform tunnel credentials (`CONTROL_PLANE_TUNNEL_ID` and `CONTROL_PLANE_API_KEY`). No tunnel ID, endpoint URL, credential, or live ChatGPT Web result was fabricated.
+> All eight gates (**G1–G8**) **PASS** with live end-to-end verification from **ChatGPT Web → OpenAI Secure MCP Tunnel (`CIRCUIT`) → Local Streamable HTTP `/mcp` → Local Persistent SurrealDB → Antigravity STDIO**. Automated regression tests (`70/70` pytest, `ruff`, `mypy`) pass with zero critical, high, or medium security findings.
 
 ---
 
@@ -23,13 +21,13 @@
 | Gate | Requirement | Status | Summary |
 |---|---|---|---|
 | G1 | Tunnel client installation | PASS | Official `openai/tunnel-client` `v0.0.23` Windows AMD64 downloaded to `D:\Packages\downloads\`, SHA-256 verified against `SHA256SUMS.txt` & GitHub API (`9a6916c0...c5e36`), installed at `D:\Packages\tunnel-client-v0.0.23\tunnel-client.exe`, verified via `--version`, `doctor --explain`, and `scripts/ecb_tunnel.py check`. |
-| G2 | Tunnel provisioning and endpoint reachability | BLOCKED | Local ECB API startup (`/health` `200`, `/ready` `200`, `/mcp` unauth `401`) and loopback bindings (`127.0.0.1:8000`, `127.0.0.1:8010`) PASS. Live OpenAI tunnel provisioning/connection is blocked: `CONTROL_PLANE_TUNNEL_ID` and `CONTROL_PLANE_API_KEY` are not configured. |
-| G3 | ChatGPT Web MCP initialization | BLOCKED | Live ChatGPT Web initialization blocked on G2. **Local** `streamable_http_client` initialization & protocol negotiation verified (`G3-LOCAL`). |
-| G4 | ChatGPT Web tool discovery | BLOCKED | Live ChatGPT Web discovery blocked on G2/G3. **Local** discovery verified 37 tools (`decision_list` present, `sync_trigger` absent), valid object schemas, and zero secret/path leakage (`G4-LOCAL`). |
-| G5 | Persistent SurrealDB read operations | BLOCKED | Live ChatGPT Web reads blocked on G2–G4. **Local** reads (`project_get`, `context_search`, `context_history`, `decision_list`, `decision_get`, `conflict_list`) and API restart persistence verified (`G5-LOCAL`). |
-| G6 | Authorized writes and audit verification | BLOCKED | Live ChatGPT Web writes blocked on G2–G4. **Local** `handoff_create`, explicit `decision_supersede`, frozen-original preservation, failed-write audit cleanliness, and full audit provenance (`actor_client_id`, `origin="http"`) verified (`G6-LOCAL`). |
-| G7 | Security and project-isolation verification | PASS | Missing/invalid/revoked keys (`401`), cross-project isolation (`403`/`isError`), RBAC (`READER` denied write/backup/revoke `403`), retired sync routes (`404`), rate limit (`429`), oversized body (`413`), secret redaction, and loopback-only SurrealDB (`127.0.0.1:8010`) verified. |
-| G8 | Antigravity STDIO regression and parity | PASS | Real `apps.mcp.main --transport stdio` subprocess initialized with no tunnel/API running, discovered 37 tools, read HTTP-created handoff (`g8-http-agent`), wrote decision (`origin="stdio"`), and passed full M2/M3/M6/M7 regressions. |
+| G2 | Tunnel provisioning and endpoint reachability | PASS | Tunnel `CIRCUIT` (`tunnel_6b2ef62b3ac08191a0cba67053d8a46d`, `https://api.openai.com/v1/tunnel/tunnel_6b2ef62b3ac08191a0cba67053d8a46d`) authenticated cleanly (`exit 0`), `scripts/ecb_tunnel.py check` returned `ready_to_start: true` (`exit 0`), `/healthz`=`live`, `/readyz`=`ready`, and all listeners strictly loopback (`127.0.0.1:8000`, `127.0.0.1:8010`, `127.0.0.1:8090`). |
+| G3 | ChatGPT Web MCP initialization | PASS | Live ChatGPT Web initialized via `tunnel-client` (`protocol_version=2025-11-25`, `server_name=engineering-context-bridge`, `server_version=1.30.0`, `client_id="chatgpt-web-m7"`, `POST /mcp -> 200` / `202`). |
+| G4 | ChatGPT Web tool discovery | PASS | Live ChatGPT Web `ListToolsRequest` succeeded (`POST /mcp -> 200`, `19.57 ms`); local schema check confirmed 37 tools (`decision_list` present; `sync_trigger`, `shell_exec`, `sql_query` absent) and zero secret/path leakage. |
+| G5 | Persistent SurrealDB read operations | PASS | Live ChatGPT Web executed `project_list`, `context_search`, `decision_list`, and `conflict_list` against `ecb-m7-live-validation` (`de3699f8-0035-4eaa-ac1c-09a1fbf5c6d7`); all four reported **PASS**. |
+| G6 | Authorized writes and audit verification | PASS | Live ChatGPT Web created handoff `7058fb6b-1818-45ce-bb15-2fc6f067e212` (`author_client_id="chatgpt-web-m7"`, `origin="http"`), verified in SurrealDB and audit log (`2026-12-26T08:23:38.468162+00:00`). Attempted `decision_transition` (`FROZEN` → `DRAFT`, rev 4) on `55ef7cff-6a5c-4a58-a8c5-5dd73e221d93` returned `INVALID_TRANSITION`, left decision unchanged (`FROZEN`, rev 4), and emitted zero misleading audit rows (`PROJECT_AUDIT_COUNT: 8`). |
+| G7 | Security and project-isolation verification | PASS | Missing/invalid/revoked keys (`401`), cross-project isolation (`403`/`isError`), RBAC (`READER` denied write/backup/revoke `403`), retired sync routes (`404`), rate limit (`429`), oversized body (`413`), secret redaction, ACL-restricted secret storage, and loopback-only SurrealDB (`127.0.0.1:8010`) verified. |
+| G8 | Antigravity STDIO regression and parity | PASS | Real `apps.mcp.main --transport stdio` subprocess (`antigravity-m7-live-parity`) read the live ChatGPT-created handoff `7058fb6b-1818-45ce-bb15-2fc6f067e212` (`author_client_id="chatgpt-web-m7"`, `origin="http"`) and frozen decision `55ef7cff-6a5c-4a58-a8c5-5dd73e221d93` directly from SurrealDB; full M2/M3/M6/M7 suite passed (`70/70`). |
 
 ---
 
@@ -57,14 +55,12 @@ Full sanitized outputs and test-case matrix are recorded in [`ecb/m7-live-accept
 
 ---
 
-## 5. Known Limitations & Remaining Manual Actions
+## 5. Known Limitations & Recommended Follow-Ups
 
-1. Provision a tunnel in OpenAI Platform (`https://platform.openai.com/settings/organization/tunnels`) — requires organization self-serve tunnel access.
-2. Create a runtime API key (`https://platform.openai.com/settings/organization/api-keys`) with **Tunnels Read + Use** permissions.
-3. Export `CONTROL_PLANE_TUNNEL_ID`, `CONTROL_PLANE_API_KEY`, `ECB_TUNNEL_CLIENT_BIN=D:\Packages\tunnel-client-v0.0.23\tunnel-client.exe`, and a least-privilege non-admin ECB API key outside Git.
-4. Start `python -m apps.api.main` and `scripts/ecb_tunnel.py run`.
-5. Configure the connector in ChatGPT Web (`https://chatgpt.com/#settings/Connectors`) and execute live G3–G6 verification.
-6. Optional: install `cosign` if Sigstore attestation verification is required by org policy.
+1. **Credential hygiene:** `CONTROL_PLANE_API_KEY` was supplied interactively in chat during live setup; **rotate** the OpenAI runtime API key (`https://platform.openai.com/settings/organization/api-keys`) and update gitignored `.ecb/tunnel_secrets.json` afterward.
+2. **Pre-flight discovery probe (`HTTP 400`):** OpenAI's control plane sends an optional `rpc_method=server/discover` probe prior to standard MCP `initialize`; `tunnel-client` logs a benign `WARN` (`invalid_mcp_error`) and immediately falls back to standard `initialize` → `notifications/initialized` → `tools/list`/`tools/call` with `200`/`202`.
+3. **Optional Sigstore verification:** Install `cosign` if cryptographic verification of `tunnel-client-v0.0.23-provenance.sigstore.json` is required by org policy.
+4. **Low observability follow-up:** Log early `Content-Length` `413` rejections in `apps/api/app.py`.
 
 ---
 
