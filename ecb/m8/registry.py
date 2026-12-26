@@ -91,10 +91,11 @@ PLATFORM_REGISTRY: dict[str, PlatformSpec] = {
             "Requires a publicly reachable HTTPS Streamable HTTP URL and OAuth 2.1 discovery "
             "(or a reverse-proxy OAuth gateway in front of loopback http://127.0.0.1:8000/mcp)."
         ),
-        baseline_status=CompatibilityStatus.CONFIGURATION_GENERATED,
+        baseline_status=CompatibilityStatus.FUNCTIONALLY_VERIFIED,
         baseline_evidence=(
-            "Researched from official Claude custom connector docs; "
-            "live remote HTTPS/OAuth gateway not yet provisioned."
+            "Live Claude Web CIRCUIT verified (2026-12-26): OAuth 2.1 DCR+PKCE S256 "
+            "(160.79.106.x), project_list, handoff_get (ChatGPT 7058fb6b), decision_list, "
+            "handoff_create (774b24c1-025d-4e80-a1f6-a4d6a62808e5), and STDIO parity."
         ),
     ),
     "gemini-web": PlatformSpec(

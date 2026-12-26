@@ -38,8 +38,8 @@
 
 | Status | Count | Platforms |
 |---|---|---|
-| `FUNCTIONALLY_VERIFIED` | 3 | `chatgpt-web` (live M7 `CIRCUIT` tunnel), `generic-http` (local `streamable_http_client`), `antigravity-stdio` (live M7 G8 parity) |
-| `CONFIGURATION_GENERATED` | 4 | `claude-web`, `gemini-enterprise`, `perplexity-web`, `meta-muse` *(awaiting real public HTTPS ingress / OAuth 2.1 proxy)* |
+| `FUNCTIONALLY_VERIFIED` | 4 | `chatgpt-web` (live M7 `CIRCUIT` tunnel), `claude-web` (live M8 `CIRCUIT` OAuth 2.1 + Cloudflare HTTPS), `generic-http` (local `streamable_http_client`), `antigravity-stdio` (live M7/M8 parity) |
+| `CONFIGURATION_GENERATED` | 3 | `gemini-enterprise`, `perplexity-web`, `meta-muse` *(HTTPS + OAuth 2.1 gateway live; awaiting external vendor UI click-through)* |
 | `UNSUPPORTED` | 1 | `gemini-web` *(consumer `gemini.google.com` does not support custom remote MCP URLs)* |
 
 No unprovisioned remote HTTPS URLs, OAuth client IDs, or placeholder tunnel IDs were invented or marked `READY`.
@@ -92,4 +92,5 @@ A dedicated minimal OAuth 2.1 + `/mcp`-only facade (`apps/api/oauth_gateway.py`,
 - **Strict Route Isolation:** `/api/v1/projects`, `/api/v1/connections/profiles`, `/docs`, `/openapi.json`, and `/connections` all returned `404` publicly; unauthenticated `POST /mcp` returned `401` with `WWW-Authenticate: Bearer resource_metadata=...`
 - **Live End-to-End Public Check:** Full DCR (`201`) → PKCE `S256` authorize (`302`) → token (`200`) → Streamable HTTP `initialize` (`engineering-context-bridge`, `2025-11-25`) → `tools/list` (`37` tools) → `project_list` (`['ecb-m7-live-validation']`) verified over valid public TLS.
 - **Host Exposure:** All 4 local ports (`8000`, `8010`, `8050`, `8090`) remain bound strictly to `127.0.0.1`. SurrealDB is never exposed.
-- **Remaining Manual Step:** Paste the live HTTPS endpoint into Claude Web, Gemini Enterprise, Perplexity Web, and/or Meta Muse web UIs to complete external vendor click-through verification. (Note: `trycloudflare.com` quick tunnels are ephemeral; bind a named Cloudflare Tunnel to a permanent domain for production.)
+- **Live Claude Web (`CIRCUIT`) Verification (2026-12-26):** Anthropic egress (`160.79.106.x`) completed DCR (`201`) → PKCE `S256` authorize (`302`) → token (`200`) → `initialize`, `ListResources`, `ListPrompts`, `ListTools` → `project_list` (`4.13 ms`), `handoff_get` of ChatGPT Web handoff `7058fb6b-1818-45ce-bb15-2fc6f067e212` (`2.61 ms`), `decision_list` (`4.10 ms`), `handoff_create` → `774b24c1-025d-4e80-a1f6-a4d6a62808e5` (`7.06 ms`, audit: `m8-claude-web-60edd14e` / `http` / `CREATE handoff`). Real Antigravity STDIO subprocess read `774b24c1-025d-4e80-a1f6-a4d6a62808e5` cleanly (`2.24 ms`).
+- **Remaining Manual Step:** Paste the live HTTPS endpoint into Gemini Enterprise, Perplexity Web, and/or Meta Muse web UIs to complete external vendor click-through verification. (Note: `trycloudflare.com` quick tunnels are ephemeral; bind a named Cloudflare Tunnel to a permanent domain for production.)
