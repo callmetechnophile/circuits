@@ -11,8 +11,8 @@ Perplexity Computer does **not** support local STDIO MCP servers as remote conne
 1. Run your local CIRCUIT bridge (`127.0.0.1:8000`) and minimal OAuth 2.1 `/mcp`-only gateway (`127.0.0.1:8050`) behind an outbound HTTPS tunnel (e.g., Cloudflare Tunnel). Never expose SurrealDB (`127.0.0.1:8010`).
 2. Install via **either**:
    - **Repository marketplace discovery:** point connected-device discovery at `.agents/plugins/marketplace.json`.
-   - **Plugin ZIP upload:** build locally with `python scripts/package_plugin.py --out-dir dist` (or download from GitHub Releases on tagged versions), verify `SHA256SUMS.txt`, and upload `circuit-plugin-v0.1.0.zip`.
-3. Set `CIRCUIT_REMOTE_MCP_URL` to your real HTTPS `.../mcp` URL and complete OAuth 2.1 PKCE consent with a **scoped non-admin** CIRCUIT API key.
+   - **Plugin ZIP upload:** build locally with `python scripts/package_plugin.py --out-dir dist` (or download from GitHub Releases on tagged versions), verify `SHA256SUMS.txt`, and upload `circuit-perplexity-plugin-v0.1.0.zip`.
+3. Issue a scoped non-admin CIRCUIT API key straight to your clipboard with `python scripts/circuit_key.py perplexity-web` (or `claude-web`, `gemini-enterprise`, `chatgpt-web`, `meta-muse`, `generic-http`) and approve the OAuth consent prompt.
 
 ## 2. Local IDE Installer (Antigravity, Claude Code, Cursor, VS Code)
 
@@ -53,11 +53,12 @@ See `integrations/`:
 python scripts/package_plugin.py --validate-only
 python scripts/package_plugin.py --out-dir dist
 ```
-Generates `dist/circuit-plugin-v0.1.0.zip` and `dist/SHA256SUMS.txt` byte-for-byte deterministically.
+Generates `dist/circuit-perplexity-plugin-v0.1.0.zip` and `dist/SHA256SUMS.txt` byte-for-byte deterministically.
 
 ## 5. Troubleshooting
 
 - Check local services: `python install/install.py check`
+- Issue/copy a fresh scoped web-agent API key (`ecb_key_...`): `python scripts/circuit_key.py <platform>` (never paste an OpenAI `sk-` key into the OAuth consent screen).
 - Confirm SurrealDB listens strictly on `127.0.0.1:8010`.
 - Roll back any client config edit by restoring the adjacent `*.circuit-<timestamp>.bak` file.
 - See [`docs/installation/architecture-audit.md`](architecture-audit.md) for the tested compatibility matrix.

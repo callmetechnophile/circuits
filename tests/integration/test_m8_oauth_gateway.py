@@ -119,9 +119,14 @@ async def test_oauth_gateway_route_isolation_dcr_pkce_and_mcp_proxy(
                 assert as_meta["code_challenge_methods_supported"] == ["S256"]
 
                 # 3. Unauthenticated /mcp returns 401 with resource_metadata challenge
+                # (including HEAD probes used by Google Gemini discovery, never 405).
                 r_unauth = await client.post(f"{gw_base}/mcp", json={})
                 assert r_unauth.status_code == 401
                 assert "resource_metadata=" in r_unauth.headers.get("www-authenticate", "")
+                r_head_unauth = await client.head(f"{gw_base}/mcp")
+                assert r_head_unauth.status_code == 401
+                assert "resource_metadata=" in r_head_unauth.headers.get("www-authenticate", "")
+                assert r_head_unauth.content == b""
 
                 # 4. DCR rejects insecure HTTP non-loopback redirect URI, accepts Claude callback
                 bad_reg = await client.post(
@@ -139,9 +144,27 @@ async def test_oauth_gateway_route_isolation_dcr_pkce_and_mcp_proxy(
                 assert reg.status_code == 201
                 cid = reg.json()["client_id"]
 
-                # 5. PKCE S256 consent rejects bad ECB key, accepts valid scoped key
+                # 5. PKCE S256 consent renders inline retry form on bad keys (preserving OAuth
+                #    state and detecting OpenAI sk- keys) and trims quotes/spaces on valid keys.
                 verifier = "verifier_secret_value_for_pkce_s256_test_0123456789"
                 challenge = _s256(verifier)
+                r_sk_key = await client.post(
+                    f"{gw_base}/oauth/authorize",
+                    data={
+                        "client_id": cid,
+                        "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                        "code_challenge": challenge,
+                        "state": "xyz",
+                        "ecb_api_key": "sk-proj-not-a-circuit-key",
+                    },
+                )
+                assert r_sk_key.status_code == 403
+                assert "OpenAI API key" in r_sk_key.text
+                assert "ecb_key_" in r_sk_key.text
+                assert 'name="state" value="xyz"' in r_sk_key.text
+                assert f'name="code_challenge" value="{challenge}"' in r_sk_key.text
+                assert "python scripts/circuit_key.py claude-web" in r_sk_key.text
+
                 r_bad_key = await client.post(
                     f"{gw_base}/oauth/authorize",
                     data={
@@ -153,6 +176,7 @@ async def test_oauth_gateway_route_isolation_dcr_pkce_and_mcp_proxy(
                     },
                 )
                 assert r_bad_key.status_code == 403
+                assert 'name="state" value="xyz"' in r_bad_key.text
 
                 r_ok = await client.post(
                     f"{gw_base}/oauth/authorize",
@@ -162,7 +186,7 @@ async def test_oauth_gateway_route_isolation_dcr_pkce_and_mcp_proxy(
                         "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
                         "code_challenge": challenge,
                         "state": "xyz",
-                        "ecb_api_key": scoped_key,
+                        "ecb_api_key": f'  "{scoped_key}"  ',
                     },
                 )
                 assert r_ok.status_code == 302
@@ -196,6 +220,17 @@ async def test_oauth_gateway_route_isolation_dcr_pkce_and_mcp_proxy(
                 access_token = tok["access_token"]
                 refresh_token = tok["refresh_token"]
                 assert access_token.startswith("ecb_oat_")
+
+                r_head_ok = await client.head(
+                    f"{gw_base}/mcp", headers={"Authorization": f"Bearer {access_token}"}
+                )
+                assert r_head_ok.status_code == 200
+                assert r_head_ok.content == b""
+
+                r_head_bad = await client.head(
+                    f"{gw_base}/mcp", headers={"Authorization": "Bearer ecb_key_wrong_000000"}
+                )
+                assert r_head_bad.status_code == 401
 
                 r_replay = await client.post(
                     f"{gw_base}/oauth/token",

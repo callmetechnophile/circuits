@@ -91,6 +91,111 @@ class _TokenEntry:
     kind: str  # "access" | "refresh"
 
 
+def _suggest_platform_slug(client_name: str, redirect_uri: str) -> str:
+    combined = f"{client_name} {redirect_uri}".lower()
+    if "google" in combined or "gemini" in combined:
+        return "gemini-enterprise"
+    if "claude" in combined or "anthropic" in combined:
+        return "claude-web"
+    if "perplexity" in combined:
+        return "perplexity-web"
+    if "openai" in combined or "chatgpt" in combined:
+        return "chatgpt-web"
+    if "muse" in combined:
+        return "meta-muse"
+    return "generic-http"
+
+
+def _render_consent_page(
+    *,
+    display_client: str,
+    client_id: str,
+    redirect_uri: str,
+    code_challenge: str,
+    scope: str,
+    state: str,
+    platform_slug: str,
+    error_message: str | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    esc_cid = html.escape(client_id, quote=True)
+    esc_uri = html.escape(redirect_uri, quote=True)
+    esc_cc = html.escape(code_challenge, quote=True)
+    esc_scope = html.escape(scope, quote=True)
+    esc_state = html.escape(state, quote=True)
+    display_uri = html.escape(redirect_uri)
+    error_html = (
+        f'<div class="err" role="alert">{html.escape(error_message)}</div>'
+        if error_message
+        else ""
+    )
+    cli_cmd = html.escape(f"python scripts/circuit_key.py {platform_slug}")
+    page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
+<title>Authorize CIRCUIT MCP Access</title>
+<style>body{{font-family:system-ui,sans-serif;background:#0b0e14;color:#e6edf3;padding:40px;}}
+.box{{max-width:480px;margin:0 auto;background:#131823;border:1px solid #263042;
+border-radius:10px;padding:24px;}}
+.err{{background:#3b1219;border:1px solid #f85149;color:#ffb4ae;padding:10px 12px;
+border-radius:6px;margin:12px 0;font-size:13px;line-height:1.4;}}
+.hint{{background:#0f1622;border:1px solid #263042;border-radius:6px;padding:10px 12px;
+margin:12px 0;font-size:12px;color:#b1bac4;line-height:1.5;}}
+code{{background:#1c2331;color:#79c0ff;padding:1px 5px;border-radius:4px;font-size:12px;}}
+input[type=password],input[type=text]{{width:100%;padding:10px;margin:8px 0 6px;
+background:#0b0e14;color:#e6edf3;border:1px solid #263042;border-radius:6px;box-sizing:border-box;}}
+.toggle{{display:flex;align-items:center;gap:6px;font-size:12px;color:#93a1b5;margin:4px 0 12px;}}
+button{{width:100%;padding:10px;background:#1f6feb;color:#fff;border:none;
+border-radius:6px;font-weight:600;cursor:pointer;}}
+button:hover{{background:#388bfd;}}
+.muted{{color:#93a1b5;font-size:12px;word-break:break-all;margin:4px 0;}}</style></head>
+<body><div class="box"><h2>Authorize CIRCUIT MCP Connector</h2>
+<p>Client: <strong>{html.escape(display_client)}</strong></p>
+<p class="muted">Callback: {display_uri}</p>
+<p class="muted">Scope: {html.escape(scope)}</p>
+{error_html}
+<div class="hint">
+Paste a scoped, non-admin <strong>CIRCUIT</strong> API key starting with <code>ecb_key_</code>
+(do <strong>not</strong> paste an OpenAI <code>sk-</code> key).<br/>
+Need a key? Run <code>{cli_cmd}</code> on your machine to create and copy one,
+or manage keys at <code>http://127.0.0.1:8000/connections</code>.
+</div>
+<form method="post" action="/oauth/authorize">
+<input type="hidden" name="client_id" value="{esc_cid}"/>
+<input type="hidden" name="redirect_uri" value="{esc_uri}"/>
+<input type="hidden" name="code_challenge" value="{esc_cc}"/>
+<input type="hidden" name="scope" value="{esc_scope}"/>
+<input type="hidden" name="state" value="{esc_state}"/>
+<label for="ecb_api_key">CIRCUIT API Key (<code>ecb_key_...</code>):</label>
+<input id="ecb_api_key" type="password" name="ecb_api_key"
+ placeholder="ecb_key_..." autocomplete="off" required/>
+<label class="toggle"><input type="checkbox" onclick="
+var f=document.getElementById('ecb_api_key');f.type=this.checked?'text':'password';
+"/> Show key while pasting</label>
+<button type="submit">Approve &amp; Authorize</button>
+</form></div></body></html>"""
+    return HTMLResponse(page, status_code=status_code)
+
+
+def _clean_api_key(raw: str) -> str:
+    return raw.strip().strip('"').strip("'")
+
+
+def _invalid_key_message(cleaned_key: str) -> str:
+    if cleaned_key.startswith("sk-"):
+        return (
+            "That looks like an OpenAI API key (sk-...). "
+            "Paste a scoped CIRCUIT API key starting with ecb_key_ instead."
+        )
+    if not cleaned_key.startswith("ecb_key_"):
+        return (
+            "Invalid key format: CIRCUIT API keys must start with ecb_key_. "
+            "Check your clipboard and try again."
+        )
+    return (
+        "Invalid or revoked CIRCUIT API key. Confirm you copied the full key, "
+        "that it has not been revoked, and that the local CIRCUIT API is running."
+    )
+
+
 def create_oauth_gateway_app(
     *,
     upstream_base_url: str = "http://127.0.0.1:8000",
@@ -276,38 +381,16 @@ def create_oauth_gateway_app(
         reg = clients.get(client_id)
         if reg is not None and redirect_uri not in reg.redirect_uris:
             return JSONResponse({"error": "invalid_redirect_uri"}, status_code=400)
-        display_client = html.escape(reg.client_name if reg else client_id)
-        display_uri = html.escape(redirect_uri)
-        esc_cid = html.escape(client_id, quote=True)
-        esc_uri = html.escape(redirect_uri, quote=True)
-        esc_cc = html.escape(code_challenge, quote=True)
-        esc_scope = html.escape(scope, quote=True)
-        esc_state = html.escape(state, quote=True)
-        page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
-<title>Authorize CIRCUIT MCP Access</title>
-<style>body{{font-family:system-ui,sans-serif;background:#0b0e14;color:#e6edf3;padding:40px;}}
-.box{{max-width:460px;margin:0 auto;background:#131823;border:1px solid #263042;
-border-radius:10px;padding:24px;}}
-input{{width:100%;padding:10px;margin:10px 0;background:#0b0e14;color:#e6edf3;
-border:1px solid #263042;border-radius:6px;box-sizing:border-box;}}
-button{{width:100%;padding:10px;background:#1f6feb;color:#fff;border:none;
-border-radius:6px;font-weight:600;cursor:pointer;}}
-.muted{{color:#93a1b5;font-size:12px;word-break:break-all;}}</style></head>
-<body><div class="box"><h2>Authorize CIRCUIT MCP Connector</h2>
-<p>Client: <strong>{display_client}</strong></p>
-<p class="muted">Callback: {display_uri}</p>
-<p class="muted">Scope: {html.escape(scope)}</p>
-<form method="post" action="/oauth/authorize">
-<input type="hidden" name="client_id" value="{esc_cid}"/>
-<input type="hidden" name="redirect_uri" value="{esc_uri}"/>
-<input type="hidden" name="code_challenge" value="{esc_cc}"/>
-<input type="hidden" name="scope" value="{esc_scope}"/>
-<input type="hidden" name="state" value="{esc_state}"/>
-<label>Enter a scoped non-admin CIRCUIT API key to authorize:</label>
-<input type="password" name="ecb_api_key" placeholder="ecb_key_..." required/>
-<button type="submit">Approve &amp; Authorize</button>
-</form></div></body></html>"""
-        return HTMLResponse(page)
+        display_client = reg.client_name if reg else client_id
+        return _render_consent_page(
+            display_client=display_client,
+            client_id=client_id,
+            redirect_uri=redirect_uri,
+            code_challenge=code_challenge,
+            scope=scope,
+            state=state,
+            platform_slug=_suggest_platform_slug(display_client, redirect_uri),
+        )
 
     @app.post("/oauth/authorize")
     async def authorize_submit(
@@ -323,12 +406,20 @@ border-radius:6px;font-weight:600;cursor:pointer;}}
         is_conf = reg is not None and reg.is_confidential
         if not _valid_redirect_uri(redirect_uri) or (not is_conf and not code_challenge):
             return JSONResponse({"error": "invalid_request"}, status_code=400)
-        reg = clients.get(client_id)
         if reg is not None and redirect_uri not in reg.redirect_uris:
             return JSONResponse({"error": "invalid_redirect_uri"}, status_code=400)
-        if not await _validate_ecb_key(ecb_api_key.strip()):
-            return HTMLResponse(
-                "<h3>Authorization denied: invalid or revoked ECB API key.</h3>",
+        cleaned_key = _clean_api_key(ecb_api_key)
+        if not await _validate_ecb_key(cleaned_key):
+            display_client = reg.client_name if reg else client_id
+            return _render_consent_page(
+                display_client=display_client,
+                client_id=client_id,
+                redirect_uri=redirect_uri,
+                code_challenge=code_challenge,
+                scope=scope,
+                state=state,
+                platform_slug=_suggest_platform_slug(display_client, redirect_uri),
+                error_message=_invalid_key_message(cleaned_key),
                 status_code=403,
             )
         raw_code = secrets.token_urlsafe(32)
@@ -339,7 +430,7 @@ border-radius:6px;font-weight:600;cursor:pointer;}}
             redirect_uri=redirect_uri,
             code_challenge=code_challenge,
             scope=scope,
-            upstream_api_key=ecb_api_key.strip(),
+            upstream_api_key=cleaned_key,
             expires_at=time.time() + _AUTH_CODE_TTL_S,
         )
         qs: dict[str, str] = {"code": raw_code}
@@ -435,7 +526,7 @@ border-radius:6px;font-weight:600;cursor:pointer;}}
 
         return JSONResponse({"error": "unsupported_grant_type"}, status_code=400)
 
-    @app.api_route(norm_path, methods=["GET", "POST", "DELETE"])
+    @app.api_route(norm_path, methods=["GET", "POST", "DELETE", "HEAD"])
     async def proxy_mcp(request: Request) -> Response:
         _prune_expired()
         origin = _public_origin(request)
@@ -447,6 +538,8 @@ border-radius:6px;font-weight:600;cursor:pointer;}}
         if not bearer:
             bearer = request.headers.get("x-api-key", "").strip()
         if not bearer:
+            if request.method == "HEAD":
+                return Response(status_code=401, headers={"WWW-Authenticate": www_auth})
             return JSONResponse(
                 {"error": "unauthorized", "error_description": "Bearer token required."},
                 status_code=401,
@@ -456,6 +549,8 @@ border-radius:6px;font-weight:600;cursor:pointer;}}
         tok_entry = tokens.get(_sha256_hex(bearer))
         if tok_entry is not None:
             if tok_entry.kind != "access" or tok_entry.expires_at < time.time():
+                if request.method == "HEAD":
+                    return Response(status_code=401, headers={"WWW-Authenticate": www_auth})
                 return JSONResponse(
                     {"error": "invalid_token"},
                     status_code=401,
@@ -465,11 +560,21 @@ border-radius:6px;font-weight:600;cursor:pointer;}}
         elif bearer.startswith("ecb_key_"):
             upstream_key = bearer
         else:
+            if request.method == "HEAD":
+                return Response(status_code=401, headers={"WWW-Authenticate": www_auth})
             return JSONResponse(
                 {"error": "invalid_token"},
                 status_code=401,
                 headers={"WWW-Authenticate": www_auth},
             )
+
+        if request.method == "HEAD":
+            # FastMCP/Starlette rejects HEAD with 405; probe upstream auth cleanly instead
+            # so clients like Google Gemini receive accurate 200 / 401 discovery signals.
+            is_valid = await _validate_ecb_key(upstream_key)
+            if is_valid:
+                return Response(status_code=200, headers={"content-type": "application/json"})
+            return Response(status_code=401, headers={"WWW-Authenticate": www_auth})
 
         forward_headers: dict[str, str] = {
             "host": upstream_host,

@@ -39,6 +39,17 @@ $env:ECB_OAUTH_STATIC_REDIRECT_URIS = "https://vertexaisearch.cloud.google.com/o
 
 Approve the browser consent prompt with a **scoped, non-admin** CIRCUIT API key (`READER` or `AGENT`).
 
+To generate a fresh least-privilege key and copy it directly to your clipboard without printing it:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/circuit_key.py gemini-enterprise
+```
+
+> **Frictionless consent & discovery notes:**
+> - Keys must start with `ecb_key_` (do **not** paste an OpenAI `sk-` key).
+> - Surrounding whitespace and quotes are trimmed automatically, and invalid keys re-render the consent form inline (HTTP `403`) while preserving all OAuth state so you never have to restart the flow.
+> - `HEAD /mcp` discovery probes sent by Google return `401` with `WWW-Authenticate: Bearer resource_metadata=...` when unauthenticated (or `200` when valid), instead of `405 Method Not Allowed`.
+
 ## 4. Exposed Capabilities (37 MCP Tools)
 
 - **Project discovery:** `project_list`, `project_get`, `workspace_list`, `workspace_resolve`
@@ -51,4 +62,4 @@ Approve the browser consent prompt with a **scoped, non-admin** CIRCUIT API key 
 ## 5. Verification Status
 
 - Automated integration tests: [`tests/integration/test_gemini_connected_apps.py`](../tests/integration/test_gemini_connected_apps.py) covers static confidential client (`client_secret_post` & `client_secret_basic`), redirect URI enforcement, invalid secret rejection (`401`), MCP initialize, 37-tool discovery, reads, authorized `handoff_create`, frozen-decision `INVALID_TRANSITION` rejection, cross-project isolation, token revocation (`POST /oauth/revoke` → `401`), and `404` blocking of internal routes.
-- **External Gemini Enterprise UI click-through:** Requires a Google Cloud / Gemini Enterprise account with Connected Apps enabled — marked pending external verification until connected from Gemini's console.
+- **Live Google Gemini Connected Apps (`CONNECTION_VERIFIED` — 2026-12-26):** Live Google traffic (`108.177.77.x` / `66.249.82.x`, client `m8-gemini-enterprise-e6f1164f`) completed RFC 7591 DCR (`oauth-redirect.googleusercontent.com`), PKCE `S256` consent (`302`), `POST /oauth/token` (`200`), Streamable HTTP `initialize` (`200`/`202`), and `ListToolsRequest` (`200`, SurrealDB `last_used_at`: `2026-12-26T09:31:08.031129+00:00`). Live tool invocation (`CallToolRequest`) has not been executed yet, so status is strictly `CONNECTION_VERIFIED` rather than `FUNCTIONALLY_VERIFIED`.

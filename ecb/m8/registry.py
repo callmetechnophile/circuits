@@ -165,10 +165,13 @@ PLATFORM_REGISTRY: dict[str, PlatformSpec] = {
             "Tools appear as Actions in Gemini Enterprise. "
             "IdP endpoints must be reachable from Google Cloud."
         ),
-        baseline_status=CompatibilityStatus.CONFIGURATION_GENERATED,
+        baseline_status=CompatibilityStatus.CONNECTION_VERIFIED,
         baseline_evidence=(
-            "Researched from official Gemini Enterprise docs; "
-            "public HTTPS + OAuth IdP not yet provisioned."
+            "Live Google Gemini Connected Apps verification (2026-12-26): OAuth 2.1 DCR+PKCE "
+            "S256 (client m8-gemini-enterprise-e6f1164f, googleusercontent.com callback), "
+            "POST /oauth/token 200, Streamable HTTP POST /mcp initialize 200/202, and "
+            "ListToolsRequest 200 (last_used_at 2026-12-26T09:31:08.031129+00:00). "
+            "No CallToolRequest executed yet (not FUNCTIONALLY_VERIFIED)."
         ),
     ),
     "perplexity-web": PlatformSpec(
