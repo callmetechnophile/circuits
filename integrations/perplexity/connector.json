@@ -1,0 +1,10 @@
+{
+  "name": "CIRCUIT",
+  "url": "https://<YOUR_PUBLIC_HTTPS_DOMAIN>/mcp",
+  "transport": "streamable-http",
+  "auth": "oauth",
+  "oauth_callback_uris": [
+    "https://www.perplexity.ai/rest/connections/oauth_callback",
+    "https://enterprise.perplexity.ai/rest/connections/oauth_callback"
+  ]
+}

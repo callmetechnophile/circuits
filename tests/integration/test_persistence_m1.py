@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import inspect
 
-from adapters.persistence.database import create_session_factory, run_migrations
-from adapters.persistence.uow import make_uow_factory
-from adapters.sqlite import init_sqlite_database
+from adapters.surrealdb import SurrealDatabase, apply_surrealdb_schema
+from ecb.config import Settings
 from ecb.domain.enums import EntityType, OperationType, RecordState, Role
 from ecb.domain.exceptions import (
     AuthorizationError,
@@ -38,9 +36,9 @@ from ecb.services.project_service import ProjectService
 from ecb.services.spec_service import SpecificationService
 
 
-def test_migration_creates_all_required_tables(engine) -> None:
-    inspector = inspect(engine)
-    tables = set(inspector.get_table_names())
+def test_migration_creates_all_required_tables(surreal_db: SurrealDatabase) -> None:
+    rows = surreal_db.query_rows("INFO FOR DB;")
+    tables = set((rows[0].get("tables") or {}).keys()) if rows else set()
     expected = {
         "projects",
         "workspaces",
@@ -57,14 +55,13 @@ def test_migration_creates_all_required_tables(engine) -> None:
         "audit_events",
         "client_credentials",
         "project_memberships",
-        "alembic_version",
     }
     assert expected.issubset(tables)
 
 
-def test_migration_is_idempotent(sqlite_url: str) -> None:
-    run_migrations(sqlite_url)
-    run_migrations(sqlite_url)
+def test_migration_is_idempotent(surreal_db: SurrealDatabase) -> None:
+    apply_surrealdb_schema(surreal_db)
+    apply_surrealdb_schema(surreal_db)
 
 
 def test_project_registration_isolation_and_audit(uow_factory, admin_caller: CallerContext) -> None:
@@ -320,10 +317,22 @@ def test_spec_and_decision_frozen_immutability_and_supersession(
     assert (EntityType.DECISION, OperationType.SUPERSEDE) in ops
 
 
-def test_persistence_survives_engine_restart(sqlite_url: str, admin_caller: CallerContext) -> None:
-    engine1 = init_sqlite_database(sqlite_url)
+def test_persistence_survives_engine_restart(
+    surreal_settings: Settings, admin_caller: CallerContext
+) -> None:
+    from adapters.surrealdb import SurrealConfig, make_surreal_uow_factory
+
+    cfg = SurrealConfig(
+        url=surreal_settings.surrealdb_url,
+        namespace=surreal_settings.surrealdb_namespace,
+        database=surreal_settings.surrealdb_database,
+        username=surreal_settings.surrealdb_username,
+        password=surreal_settings.surrealdb_password,
+    )
+    db1 = SurrealDatabase(cfg)
+    apply_surrealdb_schema(db1)
     try:
-        uow1 = make_uow_factory(create_session_factory(engine1))
+        uow1 = make_surreal_uow_factory(db1)
         p = ProjectService(uow1).register(
             admin_caller, ProjectCreate(slug="restart-proj", name="Restart Project")
         )
@@ -333,7 +342,7 @@ def test_persistence_survives_engine_restart(sqlite_url: str, admin_caller: Call
                 project_id=p.id,
                 key="persist/check",
                 title="Durable record",
-                content="Must survive engine dispose and reopen.",
+                content="Must survive client disconnect and reopen.",
             ),
         )
         d = DecisionService(uow1).create(
@@ -342,25 +351,22 @@ def test_persistence_survives_engine_restart(sqlite_url: str, admin_caller: Call
                 project_id=p.id,
                 key="ADR-PERSIST",
                 title="Durable ADR",
-                rationale="WAL durability test",
+                rationale="RocksDB durability test",
             ),
         )
-        with uow1() as uow:
-            outbox = uow.sync_events.list_pending(project_id=p.id)
-            assert len(outbox) == 3
     finally:
-        engine1.dispose()
+        db1.close()
 
-    # Reopen a completely fresh engine instance against the same SQLite file
-    engine2 = init_sqlite_database(sqlite_url)
+    # Reopen a completely fresh SurrealDB client instance against the same DB
+    db2 = SurrealDatabase(cfg)
     try:
-        uow2 = make_uow_factory(create_session_factory(engine2))
+        uow2 = make_surreal_uow_factory(db2)
         loaded_p = ProjectService(uow2).get(admin_caller, p.id)
         loaded_c = ContextService(uow2).get(admin_caller, c.id)
         loaded_d = DecisionService(uow2).get(admin_caller, d.id)
         assert loaded_p.slug == "restart-proj"
-        assert loaded_c.content == "Must survive engine dispose and reopen."
+        assert loaded_c.content == "Must survive client disconnect and reopen."
         assert loaded_d.key == "ADR-PERSIST"
         assert loaded_p.created_at.tzinfo is not None
     finally:
-        engine2.dispose()
+        db2.close()

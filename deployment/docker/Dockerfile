@@ -6,14 +6,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY pyproject.toml alembic.ini ./
+COPY pyproject.toml ./
 COPY ecb ./ecb
 COPY adapters ./adapters
 COPY apps ./apps
 COPY contracts ./contracts
-COPY migrations ./migrations
 
-RUN pip install --upgrade pip && pip install ".[postgres]"
+RUN pip install --upgrade pip && pip install .
 
 EXPOSE 8000
 

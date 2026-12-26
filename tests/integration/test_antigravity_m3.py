@@ -43,7 +43,12 @@ def test_antigravity_config_merge_is_non_destructive(tmp_path: Path) -> None:
     }
     cfg_path.write_text(json.dumps(original, indent=2), encoding="utf-8")
 
-    entry = build_stdio_entry(database_url="sqlite:///D:/test/ecb.db", python_executable="python")
+    entry = build_stdio_entry(
+        surreal_url="ws://127.0.0.1:8010/rpc",
+        namespace="ecb",
+        database="ecb",
+        python_executable="python",
+    )
 
     # Dry run does not modify file or create backup
     preview = merge_mcp_config(cfg_path, "ecb", entry, apply=False)
@@ -81,14 +86,14 @@ def test_antigravity_config_merge_is_non_destructive(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_two_workspaces_isolated_read_write_and_restart(
-    sqlite_url: str, admin_caller: CallerContext, tmp_path: Path
+    surreal_settings: Settings, admin_caller: CallerContext, tmp_path: Path
 ) -> None:
     ws_a_path = tmp_path / "workspace-circuits"
     ws_b_path = tmp_path / "workspace-radar"
     ws_a_path.mkdir()
     ws_b_path.mkdir()
 
-    container = build_container(Settings(database_url=sqlite_url, node_mode="local"))
+    container = build_container(surreal_settings)
     try:
         mcp_server = create_mcp_server(
             container,
@@ -200,7 +205,7 @@ async def test_two_workspaces_isolated_read_write_and_restart(
         container.close()
 
     # Restart simulation: reopen fresh container and verify persistence + scoped client access
-    container2 = build_container(Settings(database_url=sqlite_url, node_mode="local"))
+    container2 = build_container(surreal_settings)
     try:
         ws_a, proj_a = container2.workspaces.resolve(admin_caller, local_path=str(ws_a_path))
         assert ws_a.name == "circuits-local"
@@ -220,8 +225,8 @@ async def test_two_workspaces_isolated_read_write_and_restart(
         container2.close()
 
 
-def test_credential_failure_behavior_for_stdio_key(sqlite_url: str) -> None:
-    container = build_container(Settings(database_url=sqlite_url, node_mode="local"))
+def test_credential_failure_behavior_for_stdio_key(surreal_settings: Settings) -> None:
+    container = build_container(surreal_settings)
     try:
         from ecb.domain.exceptions import AuthenticationError
 
@@ -231,10 +236,12 @@ def test_credential_failure_behavior_for_stdio_key(sqlite_url: str) -> None:
         container.close()
 
 
-def test_workspace_duplicate_project_conflict(sqlite_url: str, admin_caller: CallerContext) -> None:
+def test_workspace_duplicate_project_conflict(
+    surreal_settings: Settings, admin_caller: CallerContext
+) -> None:
     from ecb.domain.exceptions import ConflictError
 
-    container = build_container(Settings(database_url=sqlite_url, node_mode="local"))
+    container = build_container(surreal_settings)
     try:
         p1 = container.projects.register(admin_caller, ProjectCreate(slug="p1", name="P1"))
         p2 = container.projects.register(admin_caller, ProjectCreate(slug="p2", name="P2"))

@@ -35,9 +35,9 @@ from ecb.services.container import build_container
 
 
 def test_deterministic_export_redaction_and_idempotent_import(
-    sqlite_url: str, admin_caller: CallerContext, tmp_path: Path
+    surreal_settings: Settings, admin_caller: CallerContext, tmp_path: Path
 ) -> None:
-    container = build_container(Settings(database_url=sqlite_url, node_mode="local"))
+    container = build_container(surreal_settings)
     try:
         proj = container.projects.register(
             admin_caller, ProjectCreate(slug="circuits", name="CIRCUITS")

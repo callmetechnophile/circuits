@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "circuit": {
+      "command": "${CIRCUIT_PYTHON}",
+      "args": ["-m", "apps.mcp.main", "--transport", "stdio"],
+      "cwd": "${CIRCUIT_REPO_ROOT}",
+      "env": {
+        "PYTHONPATH": "${CIRCUIT_REPO_ROOT}",
+        "ECB_LOCAL_CLIENT_ID": "antigravity-local",
+        "ECB_SURREALDB_URL": "ws://127.0.0.1:8010/rpc",
+        "ECB_SURREALDB_NAMESPACE": "ecb",
+        "ECB_SURREALDB_DATABASE": "ecb"
+      }
+    }
+  }
+}

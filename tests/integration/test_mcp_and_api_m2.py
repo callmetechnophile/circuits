@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -22,13 +21,8 @@ from ecb.security.context import CallerContext
 from ecb.services.container import ServiceContainer, build_container
 
 
-def _make_container(sqlite_url: str, *, auth_enabled: bool = True) -> ServiceContainer:
-    settings = Settings(
-        node_mode="local",
-        database_url=sqlite_url,
-        auth_enabled=auth_enabled,
-        allowed_hosts="127.0.0.1,localhost,testserver",
-    )
+def _make_container(surreal_settings: Settings, *, auth_enabled: bool = True) -> ServiceContainer:
+    settings = surreal_settings.model_copy(update={"auth_enabled": auth_enabled})
     return build_container(settings)
 
 
@@ -51,8 +45,10 @@ def _seed_clients(container: ServiceContainer, admin_caller: CallerContext) -> d
     return {"p1": p1, "p2": p2, "key_admin": key_admin, "key_p1": key_p1}
 
 
-def test_api_health_ready_auth_and_isolation(sqlite_url: str, admin_caller: CallerContext) -> None:
-    container = _make_container(sqlite_url)
+def test_api_health_ready_auth_and_isolation(
+    surreal_settings: Settings, admin_caller: CallerContext
+) -> None:
+    container = _make_container(surreal_settings)
     try:
         seeded = _seed_clients(container, admin_caller)
         app = create_app(
@@ -167,12 +163,12 @@ def test_api_health_ready_auth_and_isolation(sqlite_url: str, admin_caller: Call
 
 
 def test_ready_endpoint_returns_503_when_db_unavailable(
-    sqlite_url: str, monkeypatch: pytest.MonkeyPatch
+    surreal_settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    container = _make_container(sqlite_url)
+    container = _make_container(surreal_settings)
     try:
         app = create_app(container.settings, container=container, mount_mcp=False)
-        monkeypatch.setattr("apps.api.app.check_database_health", lambda _eng: False)
+        monkeypatch.setattr(container.surreal_db, "health_check", lambda: False)
         with TestClient(app) as client:
             r = client.get("/ready")
             assert r.status_code == 503
@@ -183,9 +179,9 @@ def test_ready_endpoint_returns_503_when_db_unavailable(
 
 @pytest.mark.asyncio
 async def test_mcp_protocol_discover_and_invoke_tools(
-    sqlite_url: str, admin_caller: CallerContext
+    surreal_settings: Settings, admin_caller: CallerContext
 ) -> None:
-    container = _make_container(sqlite_url)
+    container = _make_container(surreal_settings)
     try:
         mcp_server = create_mcp_server(
             container,
@@ -285,11 +281,27 @@ async def test_mcp_protocol_discover_and_invoke_tools(
 
 
 @pytest.mark.asyncio
-async def test_mcp_stdio_subprocess_startup(temp_db_path: Path) -> None:
-    db_url = f"sqlite:///{temp_db_path.as_posix()}"
+async def test_mcp_stdio_subprocess_startup(surreal_settings: Settings) -> None:
+    import os
+
+    env = dict(os.environ)
+    env["ECB_SURREALDB_USERNAME"] = surreal_settings.surrealdb_username
+    env["ECB_SURREALDB_PASSWORD"] = surreal_settings.surrealdb_password
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "apps.mcp.main", "--transport", "stdio", "--database-url", db_url],
+        args=[
+            "-m",
+            "apps.mcp.main",
+            "--transport",
+            "stdio",
+            "--surreal-url",
+            surreal_settings.surrealdb_url,
+            "--namespace",
+            surreal_settings.surrealdb_namespace,
+            "--database",
+            surreal_settings.surrealdb_database,
+        ],
+        env=env,
     )
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()

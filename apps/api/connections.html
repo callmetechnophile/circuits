@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>CIRCUIT — Universal MCP Connections</title>
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #131823; --panel-2: #19202e; --border: #263042;
+    --text: #e6edf3; --muted: #93a1b5; --accent: #58a6ff; --ok: #2ea043;
+    --warn: #d29922; --bad: #f85149; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--border); background: var(--panel); gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .auth-bar { display: flex; gap: 8px; align-items: center; }
+  input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 13px; }
+  button { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
+  button.primary { background: #1f6feb; border-color: #388bfd; font-weight: 600; }
+  button.danger { border-color: var(--bad); color: #ff948d; }
+  button:hover { filter: brightness(1.12); }
+  main { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; grid-template-columns: 320px 1fr; gap: 20px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .plat-item { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; cursor: pointer; background: var(--panel-2); }
+  .plat-item.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .plat-name { font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .badge { font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+  .b-ok { background: rgba(46,160,67,.18); color: #7ee787; border: 1px solid rgba(46,160,67,.5); }
+  .b-warn { background: rgba(210,153,34,.18); color: #e3b341; border: 1px solid rgba(210,153,34,.5); }
+  .b-bad { background: rgba(248,81,73,.18); color: #ff948d; border: 1px solid rgba(248,81,73,.5); }
+  .b-info { background: rgba(88,166,255,.15); color: #79c0ff; border: 1px solid rgba(88,166,255,.45); }
+  .kv { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; font-size: 13px; margin: 10px 0; }
+  .k { color: var(--muted); }
+  pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.5; margin: 8px 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .secret-box { border: 1px solid var(--warn); background: rgba(210,153,34,.08); padding: 10px 12px; border-radius: 8px; margin-top: 10px; font-size: 13px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  ol { margin: 8px 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
+  .check { display: flex; justify-content: space-between; font-size: 12px; padding: 5px 8px; border-bottom: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>CIRCUIT — Universal MCP Connections</h1>
+    <div class="sub">Connect web agents to local IDEs · Local SurrealDB authority · Zero secrets in shareable URLs</div>
+  </div>
+  <div class="auth-bar">
+    <input id="apiKey" type="password" placeholder="CIRCUIT admin Bearer key (session only)" style="width:270px" />
+    <button class="primary" onclick="loadAll()">Connect</button>
+  </div>
+</header>
+<main>
+  <aside>
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:10px">AI Platforms</div>
+      <div id="platformList"><div class="muted">Enter your CIRCUIT admin Bearer key and click Connect.</div></div>
+    </div>
+  </aside>
+  <section>
+    <div id="detailPanel" class="card"><div class="muted">Select a platform on the left to inspect compatibility and generate copy-ready connection details.</div></div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <div style="font-weight:600">Connection Profiles</div>
+        <button onclick="loadProfiles()">Refresh</button>
+      </div>
+      <div id="createProfileForm" class="row"></div>
+      <div id="oneTimeKey"></div>
+      <div id="profilesList" class="muted" style="margin-top:8px">No profiles loaded yet.</div>
+    </div>
+  </section>
+</main>
+<script>
+let PLATFORMS = [];
+let SELECTED_ID = null;
+
+function token() { return document.getElementById('apiKey').value.trim(); }
+function badgeClass(s) {
+  if (s === 'FUNCTIONALLY_VERIFIED' || s === 'CONNECTION_VERIFIED') return 'b-ok';
+  if (s === 'ENDPOINT_PROVISIONED') return 'b-info';
+  if (s === 'CONFIGURATION_GENERATED') return 'b-warn';
+  return 'b-bad';
+}
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { 'Authorization': 'Bearer ' + token(), 'Content-Type': 'application/json', ...(opts.headers || {}) }
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((body.error && body.error.message) || ('HTTP ' + res.status));
+  return body;
+}
+function copyText(text, btn) {
+  navigator.clipboard.writeText(text || '');
+  if (btn) { const orig = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = orig, 1200); }
+}
+async function loadAll() {
+  if (!token()) return alert('Enter your CIRCUIT admin Bearer key first.');
+  sessionStorage.setItem('ecb_m8_tok', token());
+  const data = await api('/api/v1/connections/platforms');
+  PLATFORMS = data.platforms || [];
+  renderPlatformList();
+  if (PLATFORMS.length && !SELECTED_ID) selectPlatform(PLATFORMS[0].id);
+  await loadProfiles();
+}
+function renderPlatformList() {
+  const el = document.getElementById('platformList');
+  el.innerHTML = PLATFORMS.map(p => `
+    <div class="plat-item ${p.id === SELECTED_ID ? 'active' : ''}" onclick="selectPlatform('${p.id}')">
+      <div class="plat-name"><span>${p.name}</span><span class="badge ${badgeClass(p.baseline_status)}">${p.baseline_status.replaceAll('_',' ')}</span></div>
+      <div class="muted" style="margin-top:4px">${p.interface}</div>
+    </div>`).join('');
+}
+async function selectPlatform(id) {
+  SELECTED_ID = id;
+  renderPlatformList();
+  const spec = PLATFORMS.find(p => p.id === id);
+  const art = await api('/api/v1/connections/platforms/' + encodeURIComponent(id) + '/preview');
+  const el = document.getElementById('detailPanel');
+  const urlDisplay = art.endpoint_url ? art.endpoint_url : 'NOT PROVISIONED (never invented)';
+  const hdrJson = Object.keys(art.required_headers || {}).length ? JSON.stringify(art.required_headers, null, 2) : '';
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div><h2 style="margin:0;font-size:18px">${spec.name}</h2><div class="muted">${spec.interface}</div></div>
+      <span class="badge ${badgeClass(art.readiness_status)}">${art.readiness_status.replaceAll('_',' ')} · ${art.ready ? 'READY' : 'NOT READY'}</span>
+    </div>
+    <div class="kv">
+      <div class="k">Transport</div><div>${art.transport}</div>
+      <div class="k">Endpoint URL</div><div style="font-family:var(--mono);word-break:break-all">${urlDisplay}</div>
+      <div class="k">Authentication</div><div>${art.auth_method}</div>
+      <div class="k">Tool Limit</div><div>${spec.tool_limit ? spec.tool_limit + ' tools (ECB exposes 37)' : 'No documented limit (ECB exposes 37)'}</div>
+      <div class="k">Restrictions</div><div>${spec.account_restrictions || 'None'}</div>
+      <div class="k">Docs</div><div><a href="${spec.docs_url}" target="_blank" rel="noreferrer" style="color:var(--accent)">${spec.docs_url}</a></div>
+    </div>
+    <div class="row">
+      ${art.endpoint_url ? `<button onclick="copyText('${art.endpoint_url}', this)">Copy URL</button>` : ''}
+      ${art.config_text ? `<button class="primary" onclick="copyText(document.getElementById('cfgBox').textContent, this)">Copy Configuration</button>` : ''}
+      ${hdrJson ? `<button onclick="copyText(document.getElementById('hdrBox').textContent, this)">Copy Headers</button>` : ''}
+      ${art.cli_command ? `<button onclick="copyText(document.getElementById('cliBox').textContent, this)">Copy CLI Command</button>` : ''}
+    </div>
+    ${art.blockers.length ? `<div class="secret-box"><strong>Blockers:</strong><ul>${art.blockers.map(b => `<li>${b}</li>`).join('')}</ul></div>` : ''}
+    ${art.config_text ? `<div class="muted" style="margin-top:10px">Configuration (${art.config_format})</div><pre id="cfgBox">${art.config_text}</pre>` : ''}
+    ${hdrJson ? `<div class="muted">Required Headers</div><pre id="hdrBox">${hdrJson}</pre>` : ''}
+    ${art.cli_command ? `<div class="muted">CLI Command</div><pre id="cliBox">${art.cli_command}</pre>` : ''}
+    <div class="muted" style="margin-top:10px">Setup Instructions</div>
+    <ol>${art.setup_instructions.map(i => `<li>${i}</li>`).join('')}</ol>`;
+  renderCreateForm(spec);
+}
+function renderCreateForm(spec) {
+  const f = document.getElementById('createProfileForm');
+  if (!spec.mcp_supported) { f.innerHTML = '<span class="muted">Profile creation unavailable for unsupported platforms.</span>'; return; }
+  f.innerHTML = `
+    <input id="pLabel" placeholder="Profile label (e.g. ${spec.name} Dev)" />
+    <input id="pProjects" placeholder="Project UUIDs (comma-separated)" style="width:260px" />
+    <select id="pRole"><option value="reader">READER</option><option value="agent" selected>AGENT</option><option value="maintainer">MAINTAINER</option></select>
+    <input id="pPublicUrl" placeholder="Optional HTTPS URL" style="width:220px" />
+    <button class="primary" onclick="createProfile('${spec.id}')">Create Scoped Profile</button>`;
+}
+async function createProfile(platformId) {
+  const label = document.getElementById('pLabel').value.trim();
+  const project_ids = document.getElementById('pProjects').value.split(',').map(s => s.trim()).filter(Boolean);
+  const role = document.getElementById('pRole').value;
+  const public_mcp_url = document.getElementById('pPublicUrl').value.trim() || null;
+  if (!label) return alert('Provide a profile label.');
+  const res = await api('/api/v1/connections/profiles', {
+    method: 'POST', body: JSON.stringify({ platform_id: platformId, label, project_ids, role, public_mcp_url })
+  });
+  showOneTimeKey(res.profile.client_id, res.api_key_once);
+  await loadProfiles();
+}
+function showOneTimeKey(cid, key) {
+  document.getElementById('oneTimeKey').innerHTML = `
+    <div class="secret-box">
+      <strong>One-time API key for <code>${cid}</code> (save now — never shown again):</strong>
+      <div class="row"><code style="font-family:var(--mono);word-break:break-all">${key}</code>
+      <button onclick="copyText('${key}', this)">Copy Key</button></div>
+    </div>`;
+}
+async function loadProfiles() {
+  const data = await api('/api/v1/connections/profiles');
+  const el = document.getElementById('profilesList');
+  if (!data.profiles.length) { el.innerHTML = '<div class="muted">No connection profiles created yet.</div>'; return; }
+  el.innerHTML = data.profiles.map(p => `
+    <div style="border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px;background:var(--panel-2)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div><strong>${p.label}</strong> <span class="muted">(${p.platform_id} · ${p.role} · <code>${p.key_prefix}...</code>)</span></div>
+        <span class="badge ${badgeClass(p.status)}">${p.is_revoked ? 'REVOKED' : p.status.replaceAll('_',' ')}</span>
+      </div>
+      <div class="muted" style="margin:4px 0">Client: <code>${p.client_id}</code> · Projects: ${p.project_ids.length} · Last verified: ${p.last_verified_at || 'never'} (${p.last_verification_summary || 'n/a'})</div>
+      <div class="row">
+        <button onclick="verifyProfile('${p.id}')">Verify Connection</button>
+        ${p.is_revoked ? '' : `<button onclick="rotateProfile('${p.id}')">Rotate Key</button><button class="danger" onclick="revokeProfile('${p.id}')">Revoke</button>`}
+      </div>
+      <div id="ver-${p.id}"></div>
+    </div>`).join('');
+}
+async function rotateProfile(id) {
+  const res = await api('/api/v1/connections/profiles/' + id + '/rotate', { method: 'POST' });
+  showOneTimeKey(res.profile.client_id, res.api_key_once);
+  await loadProfiles();
+}
+async function revokeProfile(id) {
+  await api('/api/v1/connections/profiles/' + id + '/revoke', { method: 'POST' });
+  await loadProfiles();
+}
+async function verifyProfile(id) {
+  const probe_api_key = prompt('Optional: paste profile API key for full MCP init + isolation check (leave blank for reachability + 401 check only):') || null;
+  const res = await api('/api/v1/connections/profiles/' + id + '/verify', {
+    method: 'POST', body: JSON.stringify({ probe_api_key })
+  });
+  document.getElementById('ver-' + id).innerHTML = res.checks.map(c =>
+    `<div class="check"><span>${c.check}: ${c.detail}</span><span style="color:${c.passed ? '#7ee787' : '#ff948d'}">${c.passed ? 'PASS' : 'FAIL'}</span></div>`
+  ).join('');
+  await loadProfiles();
+}
+const saved = sessionStorage.getItem('ecb_m8_tok');
+if (saved) { document.getElementById('apiKey').value = saved; loadAll().catch(() => {}); }
+</script>
+</body>
+</html>

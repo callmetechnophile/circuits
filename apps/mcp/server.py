@@ -48,7 +48,6 @@ from ecb.domain.models import (
 from ecb.logging import log_event
 from ecb.security.context import CallerContext
 from ecb.services.container import ServiceContainer
-from ecb.synchronization.engine import HttpCloudTransport
 
 _logger = logging.getLogger("ecb.mcp")
 
@@ -150,13 +149,16 @@ def create_mcp_server(
     mcp = FastMCP(
         name="engineering-context-bridge",
         instructions=(
-            "ECB (Engineering Context Bridge) provides project-scoped specifications, decisions, "
-            "versioned context records, and audit history. Always identify the target project "
-            "explicitly; frozen records are immutable and require explicit supersession."
+            "CIRCUIT (formerly ECB / Engineering Context Bridge) connects web agents to local "
+            "IDEs and provides project-scoped specifications, decisions, versioned context "
+            "records, handoffs, implementation/test reports, and audit history. "
+            "Always identify the target project explicitly via project_list/project_get. "
+            "Frozen decisions and specifications are immutable and require explicit supersession. "
+            "Cloud database sync is retired; local persistent SurrealDB is the sole authority."
         ),
         transport_security=transport_security,
-        streamable_http_path="/mcp",
-        stateless_http=True,
+        streamable_http_path=container.settings.normalized_mcp_path,
+        stateless_http=container.settings.mcp_stateless_http,
         json_response=True,
     )
 
@@ -517,12 +519,27 @@ def create_mcp_server(
 
     @mcp.tool()
     def decision_get(decision_id: str) -> dict[str, Any]:
-        """Retrieve a decision by UUID."""
+        """Retrieve a single engineering decision by UUID (including frozen/superseded state)."""
         return _execute_tool(
             "decision_get",
             _resolve_caller,
             lambda c: _dump(container.decisions.get(c, decision_id)),
         )  # type: ignore[no-any-return]
+
+    @mcp.tool()
+    def decision_list(project_id: str, state: str | None = None) -> dict[str, Any]:
+        """List engineering decisions in a project, optionally filtered by lifecycle state."""
+        st = RecordState(state) if state else None
+        return _execute_tool(
+            "decision_list",
+            _resolve_caller,
+            lambda c: {
+                "decisions": [
+                    _dump(d) for d in container.decisions.list_decisions(c, project_id, state=st)
+                ]
+            },
+            project_id=project_id,
+        )
 
     @mcp.tool()
     def decision_transition(
@@ -607,12 +624,62 @@ def create_mcp_server(
         )
 
     # ------------------------------------------------------------------
-    # Synchronization & conflict tools
+    # Provenance inspection, conflicts & encrypted backup tools
     # ------------------------------------------------------------------
+
+    def _make_backup_svc() -> Any:
+        from pathlib import Path
+
+        from adapters.surrealdb.server import LocalSurrealManager, LocalSurrealServerSpec
+        from ecb.backup import (
+            BackupService,
+            BackupStorageBackend,
+            GDriveCliBackupStorage,
+            LocalDirectoryBackupStorage,
+            RetentionPolicy,
+            load_or_create_key,
+        )
+
+        st = container.settings
+        spec = LocalSurrealServerSpec(
+            url=st.surrealdb_url,
+            namespace=st.surrealdb_namespace,
+            database=st.surrealdb_database,
+            username=st.surrealdb_username,
+            password=st.surrealdb_password,
+            container_name=st.surrealdb_container_name,
+            volume_name=st.surrealdb_volume_name,
+            data_dir=st.surrealdb_data_dir,
+        )
+        manager = container.server_manager or LocalSurrealManager(spec)
+        key = load_or_create_key(
+            key_b64=st.backup_key_b64,
+            key_file=Path(st.backup_key_file),
+            create_if_missing=False,
+        )
+        storage: BackupStorageBackend
+        if st.backup_backend == "gdrive":
+            storage = GDriveCliBackupStorage(
+                folder_name=st.backup_gdrive_folder,
+                folder_id=st.backup_gdrive_folder_id or None,
+            )
+        else:
+            storage = LocalDirectoryBackupStorage(Path(st.backup_local_dir))
+        return BackupService(
+            container.surreal_db,
+            manager,
+            storage,
+            key,
+            retention=RetentionPolicy(
+                keep_last_n=st.backup_keep_last_n,
+                keep_daily=st.backup_keep_daily,
+                keep_weekly=st.backup_keep_weekly,
+            ),
+        )
 
     @mcp.tool()
     def sync_status(project_id: str | None = None) -> dict[str, Any]:
-        """Inspect outbox queue counts, failures, and open conflict count."""
+        """Inspect historical provenance/sync status and open conflicts (cloud sync retired)."""
         return _execute_tool(
             "sync_status",
             _resolve_caller,
@@ -621,35 +688,73 @@ def create_mcp_server(
         )
 
     @mcp.tool()
-    def sync_trigger(project_id: str | None = None, ignore_backoff: bool = False) -> dict[str, Any]:
-        """Trigger a sync pass to the configured cloud API URL."""
+    def backup_create() -> dict[str, Any]:
+        """Create an encrypted AES-256-GCM SurrealDB backup and upload its manifest."""
 
         def _run(c: CallerContext) -> dict[str, Any]:
-            cloud_url = container.settings.cloud_api_url
-            api_key = container.settings.client_api_key
-            if not cloud_url or not api_key or api_key.startswith("CHANGE_ME"):
-                from ecb.domain.exceptions import ValidationDomainError
+            if not c.is_admin:
+                from ecb.domain.exceptions import AuthorizationError
 
-                raise ValidationDomainError(
-                    "Cloud sync is not configured (set ECB_CLOUD_API_URL and ECB_CLIENT_API_KEY)."
-                )
-            transport = HttpCloudTransport(cloud_url, api_key)
-            summary = container.sync.trigger(
-                c, transport, project_id=project_id, ignore_backoff=ignore_backoff
-            )
+                raise AuthorizationError("Admin role required to create backups.")
+            return dict(_make_backup_svc().create_backup().manifest.model_dump(mode="json"))
+
+        return _execute_tool("backup_create", _resolve_caller, _run)
+
+    @mcp.tool()
+    def backup_list() -> dict[str, Any]:
+        """List available encrypted backups and manifests from the configured storage backend."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            if not c.is_admin:
+                from ecb.domain.exceptions import AuthorizationError
+
+                raise AuthorizationError("Admin role required to list backups.")
             return {
-                "attempted": summary.attempted,
-                "acknowledged": summary.acknowledged,
-                "duplicates": summary.duplicates,
-                "conflicts": summary.conflicts,
-                "retried": summary.retried,
-                "dead_lettered": summary.dead_lettered,
-                "out_of_order": summary.out_of_order,
-                "duration_ms": summary.duration_ms,
-                "errors": summary.errors,
+                "backups": [m.model_dump(mode="json") for m, _ in _make_backup_svc().list_backups()]
             }
 
-        return _execute_tool("sync_trigger", _resolve_caller, _run, project_id=project_id)
+        return _execute_tool("backup_list", _resolve_caller, _run)
+
+    @mcp.tool()
+    def backup_verify_restore(
+        backup_id: str, search_probe_query: str | None = None
+    ) -> dict[str, Any]:
+        """Download, verify SHA-256, decrypt, and restore a backup into an ISOLATED temp DB."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            if not c.is_admin:
+                from ecb.domain.exceptions import AuthorizationError
+
+                raise AuthorizationError("Admin role required to verify restores.")
+            ver = _make_backup_svc().verify_and_restore_to_temp(
+                backup_id, search_probe_query=search_probe_query
+            )
+            return {
+                "backup_id": ver.backup_id,
+                "temp_namespace": ver.temp_namespace,
+                "temp_database": ver.temp_database,
+                "ok": ver.ok,
+                "table_counts": ver.table_counts,
+                "mismatches": ver.mismatches,
+                "frozen_decisions_verified": ver.frozen_decisions_verified,
+                "audit_events_verified": ver.audit_events_verified,
+                "bm25_search_verified": ver.bm25_search_verified,
+            }
+
+        return _execute_tool("backup_verify_restore", _resolve_caller, _run)
+
+    @mcp.tool()
+    def backup_retention(dry_run: bool = True) -> dict[str, Any]:
+        """Evaluate or apply backup retention policy (never deletes the sole verified backup)."""
+
+        def _run(c: CallerContext) -> dict[str, Any]:
+            if not c.is_admin:
+                from ecb.domain.exceptions import AuthorizationError
+
+                raise AuthorizationError("Admin role required to manage backup retention.")
+            return dict(_make_backup_svc().apply_retention(dry_run=dry_run))
+
+        return _execute_tool("backup_retention", _resolve_caller, _run)
 
     @mcp.tool()
     def conflict_list(
@@ -764,7 +869,7 @@ def create_mcp_server(
         verification_summary: str = "",
         known_limitations: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Autonomously publish an append-only implementation report with provenance."""
+        """Create an append-only implementation report linked to commit provenance."""
         payload = ImplementationReportCreate(
             project_id=project_id,
             handoff_id=handoff_id,
@@ -797,7 +902,7 @@ def create_mcp_server(
         report_id: str | None = None,
         output_excerpt: str = "",
     ) -> dict[str, Any]:
-        """Autonomously publish executed test-run evidence."""
+        """Create an append-only test run record capturing executed verification results."""
         payload = TestRunCreate(
             project_id=project_id,
             report_id=report_id,

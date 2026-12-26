@@ -1,39 +1,34 @@
-# ECB Data Model (V0.1)
+# ECB Data Model (Local-First SurrealDB V0.1)
 
-All project-owned records are scoped to a `project_id`, use UUID4 string identifiers (`String(36)`), store timezone-aware UTC timestamps, and carry an explicit `schema_version` (`"1.0"`).
+All project-owned records are scoped to a `project_id`, use UUID4 string identifiers, store timezone-aware UTC ISO-8601 timestamps, and carry `schema_version: "1.0"`.
 
-## Core Tables
+## Collections (15 Canonical Tables)
 
-| Table | Purpose | Key Constraints |
+Defined idempotently as `SCHEMALESS` in `adapters/surrealdb/schema.py` with explicit `UNIQUE` and lookup indexes:
+
+| Collection | Purpose | Key Constraints |
 |---|---|---|
 | `projects` | Top-level isolated engineering projects | `UNIQUE(slug)`, optimistic `revision` |
-| `workspaces` | Local/remote workspace-to-project bindings | `UNIQUE(local_path, host_label)`, FK `project_id` |
-| `specifications` | Versioned specs with lifecycle states and lineage | `UNIQUE(project_id, lineage_id, revision)`, immutable when `FROZEN`/`SUPERSEDED`/`REJECTED`/`ARCHIVED` |
+| `workspaces` | Local workspace-to-project bindings | `UNIQUE(local_path, host_label)` |
+| `specifications` | Versioned specs with lifecycle states and lineage | `UNIQUE(project_id, lineage_id, revision)`, immutable when frozen/superseded/rejected/archived |
 | `decisions` | Architectural decisions with immutable frozen history | `UNIQUE(project_id, lineage_id, revision)`, explicit `supersedes_id` / `superseded_by_id` |
-| `context_records` | Append-revision engineering context notes | `UNIQUE(project_id, lineage_id, revision)`, `is_latest` marker |
-| `handoffs` | Implementation handoff tasks between clients | FK `project_id`, optimistic `revision`, status state machine |
-| `implementation_reports` | Append-only implementation reports with commit provenance | FK `project_id`, optional FK `handoff_id` |
-| `test_runs` | Append-only executed verification records | FK `project_id`, optional FK `report_id` |
-| `experiments` | Append-only scientific/engineering experiment records | FK `project_id`, `evidence_kind` in `{simulated, measured, inferred, speculative}` |
-| `sync_events` | Transactional outbox events written atomically with mutations | PK `event_id`, indexed `(status, next_retry_at)` |
-| `sync_inbox` | Idempotency ledger for ingested remote events | PK `event_id` |
-| `sync_conflicts` | Preserved revision/policy conflicts (never silently overwritten) | FK `project_id`, indexed `status` |
-| `audit_events` | Append-only mutation audit trail | Indexed `project_id`, `actor_client_id`, `entity_type`, `entity_id`, `created_at` |
-| `client_credentials` | Hashed per-client API keys with revocation flags | `UNIQUE(client_id)`, `UNIQUE(key_hash)` (SHA-256 only; plaintext never stored) |
+| `context_records` | Append-revision engineering context notes + BM25 FTS | `UNIQUE(project_id, lineage_id, revision)`, `is_latest`, BM25 `ecb_en` on `title`/`content`/`key` |
+| `handoffs` | Implementation handoff tasks | Indexed `project_id`, `status`, optimistic `revision` |
+| `implementation_reports` | Append-only reports with commit provenance | Indexed `project_id`, `commit_sha` |
+| `test_runs` | Append-only verification records | Indexed `project_id`, `status` |
+| `experiments` | Append-only experiment records | Indexed `project_id`, `evidence_kind` in `{simulated, measured, inferred, speculative}` |
+| `audit_events` | Append-only mutation audit trail | Indexed `project_id`, `actor_client_id`, `entity_type`/`entity_id`, `created_at` |
+| `client_credentials` | Hashed per-client API keys with revocation flags | `UNIQUE(client_id)`, `UNIQUE(key_hash)` |
 | `project_memberships` | Server-side project access control mappings | `UNIQUE(project_id, client_id)` |
+| `sync_events` *(historical provenance)* | Retained legacy outbox records from pre-local-first era | `UNIQUE(event_id)` (no new rows emitted by default) |
+| `sync_inbox` *(historical provenance)* | Retained legacy inbox ledger | `UNIQUE(event_id)` |
+| `sync_conflicts` *(historical provenance)* | Preserved conflicts resolvable with audit trail | Indexed `project_id`, `status` |
 
-## Search Strategy
+## Full-Text Search
 
-- **PostgreSQL (cloud node):** Native full-text search using `to_tsvector('english', ...)` and `plainto_tsquery('english', ...)`, ranked by `ts_rank(...)`.
-- **SQLite (local node):** FTS5 virtual table `context_records_fts` ranked by `bm25(...)` with parameterized prefix-matched tokens and automatic fallback to case-insensitive `LIKE` if FTS5 is unavailable or the query contains punctuation only.
+Native SurrealDB BM25 search using English analyzer `ecb_en` (`TOKENIZERS blank, class, punct FILTERS lowercase, snowball(english)`) across `title`, `content`, and `key`, sorted deterministically (`_score DESC, created_at DESC, entity_id ASC`) with bounded cross-field OR fallback and parameterized substring fallback.
 
-## Lifecycle State Machine
+## Record ID & Null Semantics
 
-Valid states: `DRAFT`, `PROPOSED`, `APPROVED`, `FROZEN`, `SUPERSEDED`, `REJECTED`, `ARCHIVED`.
-
-- Records in `FROZEN`, `SUPERSEDED`, `REJECTED`, or `ARCHIVED` cannot be updated in place.
-- Transition to `SUPERSEDED` is only permitted through the explicit `supersede()` operation, which atomically creates revision `N+1` linked by `supersedes_id` and records the forward link `superseded_by_id` on the prior revision without modifying its content.
-
-## Migrations
-
-Schema management uses Alembic (`alembic.ini`, `migrations/env.py`, `migrations/versions/0001_initial_schema.py`) with `render_as_batch=True` so migrations work identically on SQLite and PostgreSQL.
+- Domain UUIDs are stored both as SurrealDB `RecordID(table, key)` and as `entity_id` (`audit_id` on `audit_events`, `conflict_id` on `sync_conflicts`, `event_id` on `sync_events`/`sync_inbox`).
+- SurrealDB omits `NONE` fields on readback; repository mappers handle optional fields via `.get(...)`, and migration checksums normalize `None` recursively.

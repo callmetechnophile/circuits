@@ -1,55 +1,55 @@
-# ECB MCP Server and HTTP API
+# CIRCUIT Dual-Transport MCP Server & HTTP API
+
+> **Canonical identity:** **CIRCUIT** — *A tool that connects web agents to local IDEs.* *(Formerly ECB / Engineering Context Bridge.)*
 
 ## SDK Verification
 
-This repository targets the official MCP Python SDK (`mcp==1.30.0`, v1.x `FastMCP` API):
+Targets the official MCP Python SDK (`mcp==1.30.0`, v1.x `FastMCP` API):
 - Server class: `mcp.server.fastmcp.FastMCP`
-- Transports: `stdio` (local) and `streamable_http_app()` mounted at `/mcp` (remote)
-- Lifespan integration: host FastAPI app enters `async with mcp_server.session_manager.run():`
+- Transports:
+  - **`stdio`** — local Antigravity connection (unchanged)
+  - **Streamable HTTP (`streamable_http_app()`)** — mounted at `ECB_MCP_PATH` (default `/mcp`, `stateless_http=True`, `json_response=True`) for **OpenAI Secure MCP Tunnel** → ChatGPT Web
+- Both transports invoke the exact same `ServiceContainer`, deterministic policy engine, audit logger, and local persistent **SurrealDB** (`rocksdb://`).
 
-## Local `stdio` Startup
+## Local `stdio` Startup (Antigravity)
 
 ```powershell
-$env:ECB_DATABASE_URL = "sqlite:///./.ecb/ecb_local.db"
+$env:ECB_SURREALDB_URL = "ws://127.0.0.1:8010/rpc"
+$env:ECB_SURREALDB_NAMESPACE = "ecb"
+$env:ECB_SURREALDB_DATABASE = "ecb"
 $env:ECB_LOCAL_CLIENT_ID = "antigravity-local"
 .\.venv\Scripts\python.exe -m apps.mcp.main --transport stdio
 ```
 
-### Local Trust Model
-
-- Over `stdio`, the MCP process inherits the local OS user's trust boundary.
-- When `ECB_CLIENT_API_KEY` is unset (or left as a `CHANGE_ME` placeholder), the server resolves `ECB_LOCAL_CLIENT_ID` via `resolve_local_caller()`.
-- Setting `ECB_LOCAL_ADMIN=false` restricts local stdio access to explicitly granted `project_memberships`.
-- Setting `ECB_CLIENT_API_KEY` enforces database-backed API key verification even on `stdio`.
-- Limitation: any local process running as the same OS user can invoke the stdio binary and access its configured database.
-
-## Remote `Streamable HTTP` & FastAPI Startup
+## Local Streamable HTTP Startup (for OpenAI Secure MCP Tunnel)
 
 ```powershell
-$env:ECB_NODE_MODE = "cloud"
 $env:ECB_AUTH_ENABLED = "true"
-$env:ECB_DATABASE_URL = "sqlite:///./.ecb/ecb_cloud.db"  # or PostgreSQL DSN
 $env:ECB_API_HOST = "127.0.0.1"
 $env:ECB_API_PORT = "8000"
+$env:ECB_MCP_PATH = "/mcp"
+$env:ECB_MCP_STATELESS_HTTP = "true"
 .\.venv\Scripts\python.exe -m apps.api.main
 ```
 
 - Health check: `GET /health` (unauthenticated)
-- Readiness check: `GET /ready` (unauthenticated; returns `503` when DB check fails)
-- REST API base: `/api/v1/*` (requires `Authorization: Bearer <key>` or `X-API-Key: <key>`)
-- Remote MCP endpoint: `POST/GET /mcp` (requires valid, non-revoked per-client API key)
-- For production multi-client deployments, always terminate TLS at a reverse proxy or ingress and set `ECB_ALLOWED_HOSTS` to the exact external hostname.
+- Readiness check: `GET /ready` (unauthenticated; returns `503` if SurrealDB is unreachable)
+- Remote MCP endpoint: `POST/GET /mcp` (requires valid, non-revoked per-client Bearer key or `X-API-Key`; DNS rebinding protection enabled)
+- **Tunnel forwarding:** See [`deployment/tunnel/README.md`](../deployment/tunnel/README.md) and `scripts/ecb_tunnel.py`.
 
-## Implemented MCP Tools (M2)
+## MCP Tool Inventory (37 Tools)
 
-Only tools backed by implemented and tested services are registered:
-- Projects: `project_list`, `project_register`, `project_get`, `project_update`
-- Context: `context_publish`, `context_revise`, `context_get`, `context_search`, `context_history`
-- Specifications: `spec_publish`, `spec_get`, `spec_transition`, `spec_supersede`
-- Decisions: `decision_create`, `decision_get`, `decision_transition`, `decision_supersede`
-- Audit: `audit_query`
+- **Projects (4):** `project_list`, `project_register`, `project_get`, `project_update`
+- **Workspaces (3):** `workspace_register`, `workspace_list`, `workspace_resolve`
+- **Context (5):** `context_publish`, `context_revise`, `context_get`, `context_search`, `context_history`
+- **Specifications (4):** `spec_publish`, `spec_get`, `spec_transition`, `spec_supersede`
+- **Decisions (5):** `decision_create`, `decision_get`, `decision_list`, `decision_transition`, `decision_supersede`
+- **Audit (1):** `audit_query`
+- **Historical Provenance & Conflicts (3):** `sync_status` (local provenance only; cloud sync retired), `conflict_list`, `conflict_resolve`
+- **Encrypted Backups (4, admin-only):** `backup_create`, `backup_list`, `backup_verify_restore`, `backup_retention`
+- **Coordination & Intelligence (8):** `handoff_create`, `handoff_get`, `handoff_status`, `implementation_report`, `test_report`, `experiment_publish`, `git_commit_lookup`, `architecture_review`
+- **Retired (not exposed):** `sync_trigger`
 
-## Implemented MCP Resources (M2)
+## ChatGPT Web Least-Privilege Recommendation
 
-- `ecb://projects` — accessible project catalog JSON
-- `ecb://project/{project_id}/summary` — project summary with spec/decision/context counts
+Issue a dedicated non-admin API key scoped strictly to the required `project_id`(s) with role `READER` (read-only) or `AGENT` (may create handoffs, implementation reports, test reports, experiments, and DRAFT/PROPOSED specs; cannot approve/freeze/supersede decisions, run backups, or revoke keys).

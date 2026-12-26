@@ -1,0 +1,16 @@
+{
+  "servers": {
+    "circuit": {
+      "type": "stdio",
+      "command": "${CIRCUIT_PYTHON}",
+      "args": ["-m", "apps.mcp.main", "--transport", "stdio"],
+      "env": {
+        "PYTHONPATH": "${CIRCUIT_REPO_ROOT}",
+        "ECB_LOCAL_CLIENT_ID": "vscode-local",
+        "ECB_SURREALDB_URL": "${env:ECB_SURREALDB_URL}",
+        "ECB_SURREALDB_NAMESPACE": "ecb",
+        "ECB_SURREALDB_DATABASE": "ecb"
+      }
+    }
+  }
+}

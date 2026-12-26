@@ -38,7 +38,24 @@ Every mutation recorded in `sync_events` produces a versioned `EventEnvelope` (`
 
 To restore, stop any running ECB MCP/API process, verify the backup passes `PRAGMA integrity_check`, copy it over `.ecb/ecb_local.db` (removing stale `-wal`/`-shm` files), and restart.
 
-### PostgreSQL Backup & Restore (Cloud Node)
+### Cloud Backend Compatibility (SurrealDB & PostgreSQL)
+
+- `CloudInboxProcessor` accesses the idempotency ledger exclusively through `SyncEventRepository.has_inbox_event()` and `record_inbox_event()` (zero direct SQLAlchemy ORM calls).
+- On **SurrealDB**, inbox lookup, conflict creation, entity mutation, audit append, and inbox insert commit atomically inside one `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;` block protected by the unique index `uq_sync_inbox_event_id`.
+- On **PostgreSQL** (legacy/rollback), the same guarantees execute inside a single SQLAlchemy transaction protected by the `sync_inbox.event_id` primary key.
+
+### SurrealDB Backup & Restore (Cloud Node)
+
+> **Important (SurrealDB 2.7.0):** Always pass an explicit **file path** to `surreal export` and `surreal import`. Passing `-` to `surreal export` under `podman exec` / merged stdout+stderr can append ANSI `INFO` log lines to the end of the `.surql` file and break `surreal import`.
+
+```bash
+surreal export --endpoint "$ECB_SURREALDB_URL" --user "$ECB_SURREALDB_USERNAME" --pass "$ECB_SURREALDB_PASSWORD" \
+  --ns "$ECB_SURREALDB_NAMESPACE" --db "$ECB_SURREALDB_DATABASE" /data/ecb_cloud_backup.surql
+surreal import --endpoint "$ECB_SURREALDB_URL" --user "$ECB_SURREALDB_USERNAME" --pass "$ECB_SURREALDB_PASSWORD" \
+  --ns "$ECB_SURREALDB_NAMESPACE" --db "$ECB_SURREALDB_DATABASE" /data/ecb_cloud_backup.surql
+```
+
+### PostgreSQL Backup & Restore (Legacy / Rollback Cloud Node)
 
 ```bash
 pg_dump --format=custom --file=ecb_cloud_backup.dump "$ECB_DATABASE_URL"

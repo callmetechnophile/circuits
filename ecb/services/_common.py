@@ -28,9 +28,12 @@ def record_mutation(
     entity_revision: int | None,
     provenance: dict[str, Any] | None = None,
     outbox_payload: dict[str, Any] | None = None,
-    emit_outbox: bool = True,
+    emit_outbox: bool = False,
 ) -> AuditEventDTO:
-    """Append an audit event and optionally an outbox sync event in the active transaction."""
+    """Append an immutable audit event in the active SurrealDB transaction.
+
+    Cloud synchronization outbox emission is retired (default `emit_outbox=False`).
+    """
     now = utc_now()
     prov = dict(provenance or {})
     if caller.request_id:

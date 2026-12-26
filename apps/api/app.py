@@ -13,12 +13,11 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from adapters.persistence.database import check_database_health
+from apps.api.connections_ui import build_connections_router, render_connections_ui
 from apps.mcp.server import create_mcp_server, current_caller_var
-from contracts.schemas import EventEnvelope
 from ecb.config import Settings
 from ecb.domain.enums import ConflictStatus, EntityType, OperationType, RecordState
-from ecb.domain.exceptions import DomainError
+from ecb.domain.exceptions import AuthorizationError, DomainError
 from ecb.domain.models import (
     ContextRecordCreate,
     ContextRecordRevise,
@@ -44,10 +43,9 @@ from ecb.logging import log_event
 from ecb.security.context import CallerContext
 from ecb.security.rate_limit import SlidingWindowRateLimiter
 from ecb.services.container import ServiceContainer, build_container
-from ecb.synchronization.engine import HttpCloudTransport, IngestOutcome
 
 _logger = logging.getLogger("ecb.api")
-_PUBLIC_PATHS = frozenset({"/health", "/ready", "/openapi.json", "/docs", "/redoc"})
+_PUBLIC_PATHS = frozenset({"/health", "/ready", "/openapi.json", "/docs", "/redoc", "/connections"})
 
 
 def _extract_header(headers: list[tuple[bytes, bytes]], name: bytes) -> str | None:
@@ -240,7 +238,7 @@ def create_app(
                 svc.close()
 
     app = FastAPI(
-        title="ECB — Engineering Context Bridge API",
+        title="CIRCUIT API — Connect Web Agents to Local IDEs",
         version="0.1.0",
         lifespan=lifespan,
     )
@@ -268,15 +266,25 @@ def create_app(
     # Health & Readiness (unauthenticated)
     @app.get("/health")
     def health() -> dict[str, Any]:
-        return {"status": "ok", "service": "ecb", "node_mode": svc.settings.node_mode}
+        return {
+            "status": "ok",
+            "product": "circuit",
+            "service": "ecb",
+            "mode": "local-only",
+            "database": "surrealdb",
+        }
+
+    @app.get("/connections", include_in_schema=False)
+    def connections_page() -> Response:
+        return render_connections_ui()
 
     @app.get("/ready")
     def ready(response: Response) -> dict[str, Any]:
-        db_ok = check_database_health(svc.engine)
+        db_ok = svc.health_check()
         if not db_ok:
             response.status_code = 503
             return {"status": "not_ready", "database": "unavailable"}
-        return {"status": "ready", "database": "ok"}
+        return {"status": "ready", "database": "ok", "backend": "surrealdb"}
 
     # REST v1 router
     router = APIRouter(prefix="/api/v1")
@@ -490,56 +498,97 @@ def create_app(
         )
         return {"events": [e.model_dump(mode="json") for e in items]}
 
-    # Sync & conflict routes
-    @router.post("/sync/ingest")
-    def sync_ingest(
-        envelope: EventEnvelope, request: Request, response: Response
-    ) -> dict[str, Any]:
-        caller = _get_caller(request)
-        res = svc.sync.inbox.ingest(caller, envelope)
-        if res.outcome == IngestOutcome.REJECTED:
-            response.status_code = 403 if "authorized" in res.message.lower() else 422
-        return {
-            "event_id": res.event_id,
-            "outcome": res.outcome.value,
-            "message": res.message,
-            "conflict_id": res.conflict_id,
-        }
-
+    # Provenance status & conflict resolution (cloud sync retired)
     @router.get("/sync/status")
     def sync_status(request: Request, project_id: str | None = None) -> dict[str, Any]:
         caller = _get_caller(request)
         return svc.sync.status(caller, project_id=project_id)
 
-    @router.post("/sync/trigger")
-    def sync_trigger(payload: dict[str, Any], request: Request) -> dict[str, Any]:
-        caller = _get_caller(request)
-        if (
-            not svc.settings.cloud_api_url
-            or not svc.settings.client_api_key
-            or svc.settings.client_api_key.startswith("CHANGE_ME")
-        ):
-            raise DomainError(
-                "Cloud sync is not configured (set ECB_CLOUD_API_URL and ECB_CLIENT_API_KEY).",
-                code="VALIDATION_ERROR",
-            )
-        transport = HttpCloudTransport(svc.settings.cloud_api_url, svc.settings.client_api_key)
-        summary = svc.sync.trigger(
-            caller,
-            transport,
-            project_id=payload.get("project_id"),
-            ignore_backoff=bool(payload.get("ignore_backoff", False)),
+    # Encrypted backup & isolated restore endpoints (admin only)
+    def _make_backup_service() -> Any:
+        from pathlib import Path
+
+        from adapters.surrealdb.server import LocalSurrealManager, LocalSurrealServerSpec
+        from ecb.backup import (
+            BackupService,
+            BackupStorageBackend,
+            GDriveCliBackupStorage,
+            LocalDirectoryBackupStorage,
+            RetentionPolicy,
+            load_or_create_key,
         )
+
+        st = svc.settings
+        spec = LocalSurrealServerSpec(
+            url=st.surrealdb_url,
+            namespace=st.surrealdb_namespace,
+            database=st.surrealdb_database,
+            username=st.surrealdb_username,
+            password=st.surrealdb_password,
+            container_name=st.surrealdb_container_name,
+            volume_name=st.surrealdb_volume_name,
+            data_dir=st.surrealdb_data_dir,
+        )
+        manager = svc.server_manager or LocalSurrealManager(spec)
+        key = load_or_create_key(
+            key_b64=st.backup_key_b64,
+            key_file=Path(st.backup_key_file),
+            create_if_missing=False,
+        )
+        storage: BackupStorageBackend
+        if st.backup_backend == "gdrive":
+            storage = GDriveCliBackupStorage(
+                folder_name=st.backup_gdrive_folder,
+                folder_id=st.backup_gdrive_folder_id or None,
+            )
+        else:
+            storage = LocalDirectoryBackupStorage(Path(st.backup_local_dir))
+        return BackupService(
+            svc.surreal_db,
+            manager,
+            storage,
+            key,
+            retention=RetentionPolicy(
+                keep_last_n=st.backup_keep_last_n,
+                keep_daily=st.backup_keep_daily,
+                keep_weekly=st.backup_keep_weekly,
+            ),
+        )
+
+    @router.get("/backups")
+    def list_backups(request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        if not caller.is_admin:
+            raise AuthorizationError("Admin role required to list backups.")
+        bkp = _make_backup_service()
+        return {"backups": [m.model_dump(mode="json") for m, _ in bkp.list_backups()]}
+
+    @router.post("/backups", status_code=201)
+    def create_backup(request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        if not caller.is_admin:
+            raise AuthorizationError("Admin role required to create backups.")
+        bkp = _make_backup_service()
+        res = bkp.create_backup()
+        return dict(res.manifest.model_dump(mode="json"))
+
+    @router.post("/backups/{backup_id}/verify-restore")
+    def verify_restore(backup_id: str, request: Request) -> dict[str, Any]:
+        caller = _get_caller(request)
+        if not caller.is_admin:
+            raise AuthorizationError("Admin role required to verify restores.")
+        bkp = _make_backup_service()
+        ver = bkp.verify_and_restore_to_temp(backup_id)
         return {
-            "attempted": summary.attempted,
-            "acknowledged": summary.acknowledged,
-            "duplicates": summary.duplicates,
-            "conflicts": summary.conflicts,
-            "retried": summary.retried,
-            "dead_lettered": summary.dead_lettered,
-            "out_of_order": summary.out_of_order,
-            "duration_ms": summary.duration_ms,
-            "errors": summary.errors,
+            "backup_id": ver.backup_id,
+            "temp_namespace": ver.temp_namespace,
+            "temp_database": ver.temp_database,
+            "ok": ver.ok,
+            "table_counts": ver.table_counts,
+            "mismatches": ver.mismatches,
+            "frozen_decisions_verified": ver.frozen_decisions_verified,
+            "audit_events_verified": ver.audit_events_verified,
+            "bm25_search_verified": ver.bm25_search_verified,
         }
 
     @router.get("/conflicts")
@@ -653,6 +702,7 @@ def create_app(
         return svc.auth.revoke_credential(caller, client_id).model_dump(mode="json")
 
     app.include_router(router)
+    app.include_router(build_connections_router(_get_caller))
     app.add_middleware(ECBAuthAndLoggingMiddleware, container=svc)
 
     # Mount Streamable HTTP MCP endpoint last so FastAPI routes take precedence.
