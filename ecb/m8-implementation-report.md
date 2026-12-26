@@ -82,6 +82,14 @@ No unprovisioned remote HTTPS URLs, OAuth client IDs, or placeholder tunnel IDs 
 
 ---
 
-## 6. Remaining External Work
+## 6. Live Public HTTPS Ingress & OAuth 2.1 Proxy (Provisioned)
 
-Live end-to-end connections for **`claude-web`**, **`gemini-enterprise`**, **`perplexity-web`**, and **`meta-muse`** remain **NOT RUN** because no public HTTPS ingress domain or OAuth 2.1 authorization proxy has been provisioned yet. Once provisioned, set `ECB_PUBLIC_MCP_BASE_URL=https://<real-domain>` and run **Verify Connection** inside `/connections`.
+A dedicated minimal OAuth 2.1 + `/mcp`-only facade (`apps/api/oauth_gateway.py`, loopback `127.0.0.1:8050`) was implemented, tested (`tests/integration/test_m8_oauth_gateway.py`), and exposed via `cloudflared` (`2026.10.2`) Quick Tunnel:
+
+- **Ephemeral Public HTTPS MCP Endpoint:** `https://singer-vacancies-coffee-monte.trycloudflare.com/mcp`
+- **RFC 9728 Metadata:** `/.well-known/oauth-protected-resource/mcp` → `200`
+- **RFC 8414 Metadata:** `/.well-known/oauth-authorization-server` → `200` (`PKCE S256`, `authorization_code`, `refresh_token`, RFC 7591 DCR)
+- **Strict Route Isolation:** `/api/v1/projects`, `/api/v1/connections/profiles`, `/docs`, `/openapi.json`, and `/connections` all returned `404` publicly; unauthenticated `POST /mcp` returned `401` with `WWW-Authenticate: Bearer resource_metadata=...`
+- **Live End-to-End Public Check:** Full DCR (`201`) → PKCE `S256` authorize (`302`) → token (`200`) → Streamable HTTP `initialize` (`engineering-context-bridge`, `2025-11-25`) → `tools/list` (`37` tools) → `project_list` (`['ecb-m7-live-validation']`) verified over valid public TLS.
+- **Host Exposure:** All 4 local ports (`8000`, `8010`, `8050`, `8090`) remain bound strictly to `127.0.0.1`. SurrealDB is never exposed.
+- **Remaining Manual Step:** Paste the live HTTPS endpoint into Claude Web, Gemini Enterprise, Perplexity Web, and/or Meta Muse web UIs to complete external vendor click-through verification. (Note: `trycloudflare.com` quick tunnels are ephemeral; bind a named Cloudflare Tunnel to a permanent domain for production.)
