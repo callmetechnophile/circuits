@@ -69,6 +69,23 @@ Full matrix: [`ecb/m8-platform-compatibility-matrix.md`](ecb/m8-platform-compati
 
 ---
 
+## Installation & Distribution
+
+- **Perplexity Computer:** Upload `circuit-plugin-v0.1.0.zip` (built via `python scripts/package_plugin.py --out-dir dist`) or point repository discovery at [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json). Requires remote HTTPS `/mcp` (`apps/api/oauth_gateway.py` behind an outbound tunnel — never exposes local DB/IDE ports).
+- **Antigravity / Claude Code / Cursor / VS Code:**
+  ```powershell
+  # Windows (PowerShell) — dry run first, creates backups, preserves other MCP servers
+  .\install\install.ps1 install -DryRun
+  .\install\install.ps1 install -Clients "antigravity,claude-code,cursor,vscode"
+  ```
+  ```bash
+  # macOS / Linux
+  sh install/install.sh install --dry-run
+  sh install/install.sh install --clients antigravity,claude-code,cursor,vscode
+  ```
+- **Generic MCP clients:** See [`integrations/generic-mcp/mcp.json`](integrations/generic-mcp/mcp.json) and the offline UI at `http://127.0.0.1:8000/connections`.
+- **Full guide & compatibility matrix:** [`docs/installation/README.md`](docs/installation/README.md) · [`docs/installation/architecture-audit.md`](docs/installation/architecture-audit.md)
+
 ## Quickstart
 
 1. **Install dependencies** (Python `>=3.11`):

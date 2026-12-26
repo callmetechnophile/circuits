@@ -1,0 +1,16 @@
+{
+  "schema_version": "v1",
+  "name_for_human": "CIRCUIT",
+  "name_for_model": "circuit",
+  "description_for_human": "Connect web agents to local IDEs and persistent engineering context via MCP.",
+  "description_for_model": "CIRCUIT provides project-scoped specifications, immutable frozen decisions, versioned context records, handoffs, implementation/test reports, and audit provenance via MCP. Always call project_list first and never overwrite frozen decisions.",
+  "auth": {
+    "type": "oauth"
+  },
+  "api": {
+    "type": "mcp",
+    "transport": "streamable-http",
+    "url": "${CIRCUIT_REMOTE_MCP_URL}"
+  },
+  "legal_info_url": "https://github.com/callmetechnophile/circuit/blob/main/plugin/LICENSE"
+}

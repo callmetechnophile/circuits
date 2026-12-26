@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "name": "circuit-marketplace",
+  "description": "Official CIRCUIT plugin marketplace — connect web agents to local IDEs via MCP.",
+  "repository": "https://github.com/callmetechnophile/circuit",
+  "plugins": [
+    {
+      "name": "circuit",
+      "version": "0.1.0",
+      "description": "CIRCUIT connects web agents (ChatGPT Web, Claude Web, Perplexity Computer, and more) to local IDEs and persistent SurrealDB engineering context via MCP.",
+      "source": "plugin",
+      "manifest": "plugin/plugin.json",
+      "mcp": "plugin/mcp.json",
+      "category": "developer-tools",
+      "homepage": "https://github.com/callmetechnophile/circuit",
+      "transports": ["streamable-http"],
+      "auth": ["oauth2.1-pkce", "bearer"],
+      "tags": ["mcp", "ide", "bridge", "surrealdb", "context", "circuit"]
+    }
+  ]
+}

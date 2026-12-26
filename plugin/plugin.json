@@ -1,0 +1,43 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/v1/plugin.json",
+  "name": "circuit",
+  "version": "0.1.0",
+  "display_name": "CIRCUIT",
+  "description": "A tool that connects web agents to local IDEs through MCP, OAuth 2.1, and persistent local SurrealDB engineering context.",
+  "author": {
+    "name": "callmetechnophile",
+    "url": "https://github.com/callmetechnophile/circuit"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/callmetechnophile/circuit",
+  "repository": "https://github.com/callmetechnophile/circuit",
+  "mcp": "./mcp.json",
+  "skills": [
+    "./skills/circuit/SKILL.md"
+  ],
+  "keywords": [
+    "mcp",
+    "circuit",
+    "ide-bridge",
+    "streamable-http",
+    "oauth2",
+    "surrealdb",
+    "engineering-context"
+  ],
+  "compatibility": {
+    "server_min_version": "0.1.0",
+    "mcp_protocol_versions": ["2025-03-26", "2025-11-25"],
+    "remote_transports": ["streamable-http"]
+  },
+  "extensions": {
+    "com.perplexity": {
+      "connector_mode": "remote",
+      "requires_https": true,
+      "supports_oauth_dcr": true,
+      "oauth_callback_uris": [
+        "https://www.perplexity.ai/rest/connections/oauth_callback",
+        "https://enterprise.perplexity.ai/rest/connections/oauth_callback"
+      ]
+    }
+  }
+}

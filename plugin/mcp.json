@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "circuit": {
+      "type": "http",
+      "transport": "streamable-http",
+      "url": "${CIRCUIT_REMOTE_MCP_URL}",
+      "description": "CIRCUIT remote Streamable HTTP MCP gateway (HTTPS required; set CIRCUIT_REMOTE_MCP_URL to your provisioned public HTTPS /mcp endpoint; authenticate via OAuth 2.1 PKCE or scoped Bearer token — never embed secrets in this file).",
+      "auth": {
+        "type": "oauth",
+        "pkce": "S256",
+        "dynamic_client_registration": true,
+        "scopes": ["ecb:read", "ecb:write"],
+        "bearer_env_var": "CIRCUIT_API_KEY"
+      }
+    }
+  }
+}
