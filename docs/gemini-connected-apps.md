@@ -1,0 +1,54 @@
+# CIRCUIT — Google Gemini Connected Apps Integration
+
+## 1. Architecture & Requirements
+
+- **Transport:** **Streamable HTTP only** at `https://<your-domain>/mcp` (SSE is **not** supported by Gemini Connected Apps).
+- **Public HTTPS:** Terminated by an outbound-only HTTPS tunnel (e.g., named Cloudflare Tunnel) forwarding strictly to `apps/api/oauth_gateway.py` on `127.0.0.1:8050`.
+- **Database isolation:** Local persistent **SurrealDB** stays strictly on `127.0.0.1:8010`. Internal routes (`/api/v1/*`, `/docs`, `/connections`) return `404` on the public relay.
+- **Supported surfaces:** **Gemini Enterprise / Team / Business** Connected Apps (custom remote MCP data store/connector). Consumer `gemini.google.com` does **not** expose custom remote MCP registration.
+
+## 2. Configure Static OAuth 2.0 Client (Outside Git)
+
+For manual OAuth 2.0 registration in Gemini Connected Apps, supply a confidential client via environment variables:
+
+```powershell
+$env:ECB_OAUTH_STATIC_CLIENT_ID = "<your-gemini-client-id>"
+$env:ECB_OAUTH_STATIC_CLIENT_SECRET = "<strong-random-secret>"
+$env:ECB_OAUTH_STATIC_REDIRECT_URIS = "https://vertexaisearch.cloud.google.com/oauth-redirect"
+
+.\.venv\Scripts\python.exe -m apps.api.oauth_gateway `
+  --host 127.0.0.1 --port 8050 `
+  --upstream http://127.0.0.1:8000 `
+  --public-base-url https://<your-domain>
+```
+
+*(Secrets are hashed with SHA-256 in memory and compared in constant time via `hmac.compare_digest`. Both `client_secret_post` and `client_secret_basic` are supported, and PKCE `S256` is verified whenever supplied.)*
+
+## 3. Register in Gemini Connected Apps
+
+| Field | Value |
+|---|---|
+| **Connector / Data Store Name** | `CIRCUIT` |
+| **MCP Server URL** | `https://<your-domain>/mcp` |
+| **Transport** | `Streamable HTTP` (do not select SSE) |
+| **Authorization URL** | `https://<your-domain>/oauth/authorize` |
+| **Token URL** | `https://<your-domain>/oauth/token` |
+| **Revocation URL** | `https://<your-domain>/oauth/revoke` |
+| **Scopes** | `ecb:read ecb:write` |
+| **Redirect URI** | `https://vertexaisearch.cloud.google.com/oauth-redirect` |
+
+Approve the browser consent prompt with a **scoped, non-admin** CIRCUIT API key (`READER` or `AGENT`).
+
+## 4. Exposed Capabilities (37 MCP Tools)
+
+- **Project discovery:** `project_list`, `project_get`, `workspace_list`, `workspace_resolve`
+- **Context search & history:** `context_search`, `context_get`, `context_history`
+- **Frozen decisions & specs:** `decision_list`, `decision_get`, `spec_get`
+- **Conflict inspection:** `conflict_list`, `sync_status`
+- **Handoffs & authorized evidence:** `handoff_create`, `handoff_get`, `handoff_status`, `implementation_report`, `test_report`
+- **Revocation:** `POST /oauth/revoke` immediately invalidates OAuth access/refresh tokens; revoking the underlying CIRCUIT key immediately returns `401` on all requests.
+
+## 5. Verification Status
+
+- Automated integration tests: [`tests/integration/test_gemini_connected_apps.py`](../tests/integration/test_gemini_connected_apps.py) covers static confidential client (`client_secret_post` & `client_secret_basic`), redirect URI enforcement, invalid secret rejection (`401`), MCP initialize, 37-tool discovery, reads, authorized `handoff_create`, frozen-decision `INVALID_TRANSITION` rejection, cross-project isolation, token revocation (`POST /oauth/revoke` → `401`), and `404` blocking of internal routes.
+- **External Gemini Enterprise UI click-through:** Requires a Google Cloud / Gemini Enterprise account with Connected Apps enabled — marked pending external verification until connected from Gemini's console.

@@ -65,6 +65,8 @@ class _RegisteredClient:
     client_name: str
     redirect_uris: list[str]
     created_at: float
+    client_secret_hash: str | None = None
+    is_confidential: bool = False
 
 
 @dataclass(slots=True)
@@ -94,6 +96,9 @@ def create_oauth_gateway_app(
     upstream_base_url: str = "http://127.0.0.1:8000",
     public_base_url: str = "http://127.0.0.1:8050",
     mcp_path: str = "/mcp",
+    static_client_id: str | None = None,
+    static_client_secret: str | None = None,
+    static_redirect_uris: list[str] | None = None,
 ) -> FastAPI:
     """Create the minimal MCP-only OAuth 2.1 facade FastAPI app."""
     upstream = upstream_base_url.rstrip("/")
@@ -103,6 +108,30 @@ def create_oauth_gateway_app(
     clients: dict[str, _RegisteredClient] = {}
     auth_codes: dict[str, _AuthCode] = {}
     tokens: dict[str, _TokenEntry] = {}
+
+    if static_client_id and static_client_secret:
+        redirects = static_redirect_uris or [
+            "https://vertexaisearch.cloud.google.com/oauth-redirect"
+        ]
+        clients[static_client_id] = _RegisteredClient(
+            client_id=static_client_id,
+            client_name="Google Gemini Connected App",
+            redirect_uris=list(redirects),
+            created_at=time.time(),
+            client_secret_hash=_sha256_hex(static_client_secret),
+            is_confidential=True,
+        )
+
+    def _extract_basic_client(request: Request) -> tuple[str | None, str | None]:
+        auth_hdr = request.headers.get("authorization", "")
+        if not auth_hdr.lower().startswith("basic "):
+            return None, None
+        try:
+            decoded = base64.b64decode(auth_hdr[6:].strip()).decode("utf-8")
+            cid, csec = decoded.split(":", 1)
+            return cid, csec
+        except Exception:
+            return None, None
 
     def _public_origin(request: Request) -> str:
         # Prefer explicit public base URL when configured to HTTPS; otherwise infer.
@@ -165,10 +194,15 @@ def create_oauth_gateway_app(
             "authorization_endpoint": f"{origin}/oauth/authorize",
             "token_endpoint": f"{origin}/oauth/token",
             "registration_endpoint": f"{origin}/oauth/register",
+            "revocation_endpoint": f"{origin}/oauth/revoke",
             "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code", "refresh_token"],
             "code_challenge_methods_supported": ["S256"],
-            "token_endpoint_auth_methods_supported": ["none", "client_secret_post"],
+            "token_endpoint_auth_methods_supported": [
+                "none",
+                "client_secret_post",
+                "client_secret_basic",
+            ],
             "scopes_supported": ["ecb:read", "ecb:write"],
         }
 
@@ -218,16 +252,23 @@ def create_oauth_gateway_app(
         response_type: str = Query(...),
         client_id: str = Query(...),
         redirect_uri: str = Query(...),
-        code_challenge: str = Query(...),
+        code_challenge: str = Query(""),
         code_challenge_method: str = Query("S256"),
         scope: str = Query("ecb:read ecb:write"),
         state: str = Query(""),
     ) -> Response:
         if response_type != "code":
             return JSONResponse({"error": "unsupported_response_type"}, status_code=400)
-        if code_challenge_method != "S256" or not code_challenge:
+        reg = clients.get(client_id)
+        is_conf = reg is not None and reg.is_confidential
+        if not is_conf and (code_challenge_method != "S256" or not code_challenge):
             return JSONResponse(
                 {"error": "invalid_request", "error_description": "PKCE S256 required."},
+                status_code=400,
+            )
+        if code_challenge and code_challenge_method != "S256":
+            return JSONResponse(
+                {"error": "invalid_request", "error_description": "Only PKCE S256 supported."},
                 status_code=400,
             )
         if not _valid_redirect_uri(redirect_uri):
@@ -272,13 +313,15 @@ border-radius:6px;font-weight:600;cursor:pointer;}}
     async def authorize_submit(
         client_id: str = Form(...),
         redirect_uri: str = Form(...),
-        code_challenge: str = Form(...),
+        code_challenge: str = Form(""),
         scope: str = Form("ecb:read ecb:write"),
         state: str = Form(""),
         ecb_api_key: str = Form(...),
     ) -> Response:
         _prune_expired()
-        if not _valid_redirect_uri(redirect_uri) or not code_challenge:
+        reg = clients.get(client_id)
+        is_conf = reg is not None and reg.is_confidential
+        if not _valid_redirect_uri(redirect_uri) or (not is_conf and not code_challenge):
             return JSONResponse({"error": "invalid_request"}, status_code=400)
         reg = clients.get(client_id)
         if reg is not None and redirect_uri not in reg.redirect_uris:
@@ -355,7 +398,26 @@ border-radius:6px;font-weight:600;cursor:pointer;}}
                 return JSONResponse({"error": "invalid_grant"}, status_code=400)
             if redirect_uri and redirect_uri != entry.redirect_uri:
                 return JSONResponse({"error": "invalid_grant"}, status_code=400)
-            if not verifier or not hmac.compare_digest(_pkce_s256(verifier), entry.code_challenge):
+            reg = clients.get(entry.client_id)
+            if reg is not None and reg.is_confidential and reg.client_secret_hash:
+                basic_id, basic_secret = _extract_basic_client(request)
+                req_cid = str(data.get("client_id") or basic_id or "")
+                req_secret = str(data.get("client_secret") or basic_secret or "")
+                if req_cid != entry.client_id or not req_secret or not hmac.compare_digest(
+                    _sha256_hex(req_secret), reg.client_secret_hash
+                ):
+                    return JSONResponse({"error": "invalid_client"}, status_code=401)
+                if entry.code_challenge and (
+                    not verifier
+                    or not hmac.compare_digest(_pkce_s256(verifier), entry.code_challenge)
+                ):
+                    return JSONResponse(
+                        {"error": "invalid_grant", "error_description": "PKCE failed."},
+                        status_code=400,
+                    )
+            elif not verifier or not hmac.compare_digest(
+                _pkce_s256(verifier), entry.code_challenge
+            ):
                 return JSONResponse(
                     {"error": "invalid_grant", "error_description": "PKCE verification failed."},
                     status_code=400,
@@ -433,6 +495,16 @@ border-radius:6px;font-weight:600;cursor:pointer;}}
                 out_headers[hdr] = val
         return Response(content=resp.content, status_code=resp.status_code, headers=out_headers)
 
+    @app.post("/oauth/revoke")
+    async def revoke_token(request: Request) -> Response:
+        """RFC 7009 token revocation endpoint (immediately invalidates access/refresh tokens)."""
+        ct = request.headers.get("content-type", "")
+        data = await request.json() if "application/json" in ct else dict(await request.form())
+        raw_tok = str(data.get("token", "")).strip()
+        if raw_tok:
+            tokens.pop(_sha256_hex(raw_tok), None)
+        return JSONResponse({"revoked": True})
+
     return app
 
 
@@ -448,9 +520,14 @@ def main() -> None:
         default=os.environ.get("ECB_PUBLIC_MCP_BASE_URL", "http://127.0.0.1:8050"),
     )
     args = parser.parse_args()
+    raw_redirects = os.environ.get("ECB_OAUTH_STATIC_REDIRECT_URIS", "").strip()
+    static_redirects = [u.strip() for u in raw_redirects.split(",") if u.strip()] or None
     app = create_oauth_gateway_app(
         upstream_base_url=args.upstream,
         public_base_url=args.public_base_url,
+        static_client_id=os.environ.get("ECB_OAUTH_STATIC_CLIENT_ID") or None,
+        static_client_secret=os.environ.get("ECB_OAUTH_STATIC_CLIENT_SECRET") or None,
+        static_redirect_uris=static_redirects,
     )
     uvicorn.run(app, host=args.host, port=args.port)
 
