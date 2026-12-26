@@ -37,13 +37,9 @@ $env:ECB_OAUTH_STATIC_REDIRECT_URIS = "https://vertexaisearch.cloud.google.com/o
 | **Scopes** | `ecb:read ecb:write` |
 | **Redirect URI** | `https://vertexaisearch.cloud.google.com/oauth-redirect` |
 
-Approve the browser consent prompt with a **scoped, non-admin** CIRCUIT API key (`READER` or `AGENT`).
+Approve the browser consent prompt by clicking **Approve on This Computer (One Click)** — no API key copy-paste or CLI command is required on your workstation. CIRCUIT opens the loopback-only page `http://127.0.0.1:8000/connections/approve` (unreachable from the internet), verifies the matching 6-character pairing code + `SameSite=Strict` CSRF token, automatically mints a fresh least-privilege revocable `ecb_key_...` behind the scenes, hands it over loopback to `127.0.0.1:8050` using `.ecb/oauth_loopback.secret`, and redirects straight back to Gemini.
 
-To generate a fresh least-privilege key and copy it directly to your clipboard without printing it:
-
-```powershell
-.\.venv\Scripts\python.exe scripts/circuit_key.py gemini-enterprise
-```
+*(Headless / remote fallback: expand **Remote / headless? Paste a CIRCUIT API key manually** on the consent page, or generate a key with `python scripts/circuit_key.py gemini-enterprise`.)*
 
 > **Frictionless consent & discovery notes:**
 > - Keys must start with `ecb_key_` (do **not** paste an OpenAI `sk-` key).

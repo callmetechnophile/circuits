@@ -28,6 +28,7 @@ import os
 import secrets
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urlparse
 
@@ -37,10 +38,42 @@ from fastapi import FastAPI, Form, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 _AUTH_CODE_TTL_S = 300
+_PENDING_AUTH_TTL_S = 300
+_MAX_PENDING_AUTHS = 50
 _ACCESS_TOKEN_TTL_S = 3600
 _REFRESH_TOKEN_TTL_S = 86400
 _MAX_REGISTERED_CLIENTS = 200
 _ALLOWED_CALLBACK_SCHEMES = frozenset({"https"})
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "testclient"})
+_PROXY_HEADERS = ("cf-connecting-ip", "cf-ray", "x-forwarded-for", "x-forwarded-host")
+_PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def load_or_create_loopback_secret(path: Path = Path(".ecb/oauth_loopback.secret")) -> str:
+    """Return shared loopback secret for one-click local OAuth approval (never committed)."""
+    env_val = os.environ.get("ECB_OAUTH_LOOPBACK_SECRET", "").strip()
+    if env_val:
+        return env_val
+    if path.is_file():
+        existing = path.read_text(encoding="utf-8").strip()
+        if len(existing) >= 32:
+            return existing
+    path.parent.mkdir(parents=True, exist_ok=True)
+    secret = secrets.token_urlsafe(32)
+    path.write_text(secret, encoding="utf-8")
+    return secret
+
+
+def _make_pairing_code() -> str:
+    chars = "".join(secrets.choice(_PAIRING_ALPHABET) for _ in range(6))
+    return f"{chars[:3]}-{chars[3:]}"
+
+
+def _is_direct_loopback(request: Request) -> bool:
+    client_host = request.client.host if request.client else ""
+    if client_host not in _LOOPBACK_HOSTS:
+        return False
+    return not any(request.headers.get(h) for h in _PROXY_HEADERS)
 
 
 def _sha256_hex(value: str) -> str:
@@ -82,6 +115,20 @@ class _AuthCode:
 
 
 @dataclass(slots=True)
+class _PendingAuth:
+    req_id: str
+    pairing_code: str
+    client_id: str
+    client_name: str
+    redirect_uri: str
+    code_challenge: str
+    scope: str
+    state: str
+    platform_slug: str
+    expires_at: float
+
+
+@dataclass(slots=True)
 class _TokenEntry:
     token_hash: str
     client_id: str
@@ -115,6 +162,8 @@ def _render_consent_page(
     scope: str,
     state: str,
     platform_slug: str,
+    local_approve_url: str | None = None,
+    pairing_code: str | None = None,
     error_message: str | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
@@ -129,7 +178,20 @@ def _render_consent_page(
         if error_message
         else ""
     )
+    local_block = ""
+    if local_approve_url and pairing_code:
+        esc_local = html.escape(local_approve_url, quote=True)
+        esc_pair = html.escape(pairing_code)
+        local_block = f"""<div class="oneclick">
+<div class="pair">Pairing code: <strong>{esc_pair}</strong></div>
+<a class="primary-btn" href="{esc_local}">Approve on This Computer (One Click)</a>
+<p class="muted" style="margin-top:8px;">
+No API key copy-paste required. Opens a private loopback-only page on
+<code>127.0.0.1</code> (unreachable from the internet) and automatically issues a
+scoped, revocable key behind the scenes.
+</p></div>"""
     cli_cmd = html.escape(f"python scripts/circuit_key.py {platform_slug}")
+    manual_open = " open" if (error_message or not local_approve_url) else ""
     page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
 <title>Authorize CIRCUIT MCP Access</title>
 <style>body{{font-family:system-ui,sans-serif;background:#0b0e14;color:#e6edf3;padding:40px;}}
@@ -137,21 +199,33 @@ def _render_consent_page(
 border-radius:10px;padding:24px;}}
 .err{{background:#3b1219;border:1px solid #f85149;color:#ffb4ae;padding:10px 12px;
 border-radius:6px;margin:12px 0;font-size:13px;line-height:1.4;}}
-.hint{{background:#0f1622;border:1px solid #263042;border-radius:6px;padding:10px 12px;
-margin:12px 0;font-size:12px;color:#b1bac4;line-height:1.5;}}
+.oneclick{{background:#0f1d2e;border:1px solid #1f6feb;border-radius:8px;padding:14px;
+margin:14px 0;text-align:center;}}
+.pair{{font-size:13px;color:#c9d1d9;margin-bottom:10px;letter-spacing:0.5px;}}
+.pair strong{{font-family:ui-monospace,monospace;font-size:16px;color:#79c0ff;
+background:#132338;padding:2px 8px;border-radius:4px;}}
+.primary-btn{{display:block;width:100%;padding:11px;background:#1f6feb;color:#fff;
+border-radius:6px;font-weight:600;text-decoration:none;box-sizing:border-box;}}
+.primary-btn:hover{{background:#388bfd;}}
+details{{margin-top:14px;border:1px solid #263042;border-radius:6px;padding:10px 12px;
+background:#0f1622;}}
+summary{{cursor:pointer;font-size:12px;color:#93a1b5;user-select:none;}}
+.hint{{margin:10px 0;font-size:12px;color:#b1bac4;line-height:1.5;}}
 code{{background:#1c2331;color:#79c0ff;padding:1px 5px;border-radius:4px;font-size:12px;}}
 input[type=password],input[type=text]{{width:100%;padding:10px;margin:8px 0 6px;
 background:#0b0e14;color:#e6edf3;border:1px solid #263042;border-radius:6px;box-sizing:border-box;}}
 .toggle{{display:flex;align-items:center;gap:6px;font-size:12px;color:#93a1b5;margin:4px 0 12px;}}
-button{{width:100%;padding:10px;background:#1f6feb;color:#fff;border:none;
+button{{width:100%;padding:10px;background:#21262d;color:#e6edf3;border:1px solid #30363d;
 border-radius:6px;font-weight:600;cursor:pointer;}}
-button:hover{{background:#388bfd;}}
+button:hover{{background:#30363d;}}
 .muted{{color:#93a1b5;font-size:12px;word-break:break-all;margin:4px 0;}}</style></head>
 <body><div class="box"><h2>Authorize CIRCUIT MCP Connector</h2>
 <p>Client: <strong>{html.escape(display_client)}</strong></p>
 <p class="muted">Callback: {display_uri}</p>
 <p class="muted">Scope: {html.escape(scope)}</p>
 {error_html}
+{local_block}
+<details{manual_open}><summary>Remote / headless? Paste a CIRCUIT API key manually</summary>
 <div class="hint">
 Paste a scoped, non-admin <strong>CIRCUIT</strong> API key starting with <code>ecb_key_</code>
 (do <strong>not</strong> paste an OpenAI <code>sk-</code> key).<br/>
@@ -170,8 +244,8 @@ or manage keys at <code>http://127.0.0.1:8000/connections</code>.
 <label class="toggle"><input type="checkbox" onclick="
 var f=document.getElementById('ecb_api_key');f.type=this.checked?'text':'password';
 "/> Show key while pasting</label>
-<button type="submit">Approve &amp; Authorize</button>
-</form></div></body></html>"""
+<button type="submit">Approve with API Key</button>
+</form></details></div></body></html>"""
     return HTMLResponse(page, status_code=status_code)
 
 
@@ -204,13 +278,18 @@ def create_oauth_gateway_app(
     static_client_id: str | None = None,
     static_client_secret: str | None = None,
     static_redirect_uris: list[str] | None = None,
+    loopback_secret: str | None = None,
+    local_api_url: str | None = None,
 ) -> FastAPI:
     """Create the minimal MCP-only OAuth 2.1 facade FastAPI app."""
     upstream = upstream_base_url.rstrip("/")
+    local_api = (local_api_url or upstream).rstrip("/")
+    lb_secret = loopback_secret or load_or_create_loopback_secret()
     norm_path = mcp_path if mcp_path.startswith("/") else f"/{mcp_path}"
     upstream_host = urlparse(upstream).netloc
 
     clients: dict[str, _RegisteredClient] = {}
+    pending_auths: dict[str, _PendingAuth] = {}
     auth_codes: dict[str, _AuthCode] = {}
     tokens: dict[str, _TokenEntry] = {}
 
@@ -250,6 +329,8 @@ def create_oauth_gateway_app(
 
     def _prune_expired() -> None:
         now = time.time()
+        for k in [k for k, v in pending_auths.items() if v.expires_at < now]:
+            pending_auths.pop(k, None)
         for k in [k for k, v in auth_codes.items() if v.expires_at < now or v.used]:
             auth_codes.pop(k, None)
         for k in [k for k, v in tokens.items() if v.expires_at < now]:
@@ -381,7 +462,36 @@ def create_oauth_gateway_app(
         reg = clients.get(client_id)
         if reg is not None and redirect_uri not in reg.redirect_uris:
             return JSONResponse({"error": "invalid_redirect_uri"}, status_code=400)
+        _prune_expired()
         display_client = reg.client_name if reg else client_id
+        platform_slug = _suggest_platform_slug(display_client, redirect_uri)
+        if len(pending_auths) >= _MAX_PENDING_AUTHS:
+            oldest_req = min(pending_auths.values(), key=lambda p: p.expires_at)
+            pending_auths.pop(oldest_req.req_id, None)
+        req_id = secrets.token_urlsafe(16)
+        pairing_code = _make_pairing_code()
+        pending_auths[req_id] = _PendingAuth(
+            req_id=req_id,
+            pairing_code=pairing_code,
+            client_id=client_id,
+            client_name=display_client,
+            redirect_uri=redirect_uri,
+            code_challenge=code_challenge,
+            scope=scope,
+            state=state,
+            platform_slug=platform_slug,
+            expires_at=time.time() + _PENDING_AUTH_TTL_S,
+        )
+        local_qs = urlencode(
+            {
+                "req": req_id,
+                "pair": pairing_code,
+                "client": display_client,
+                "platform": platform_slug,
+                "redirect": redirect_uri,
+                "scope": scope,
+            }
+        )
         return _render_consent_page(
             display_client=display_client,
             client_id=client_id,
@@ -389,8 +499,59 @@ def create_oauth_gateway_app(
             code_challenge=code_challenge,
             scope=scope,
             state=state,
-            platform_slug=_suggest_platform_slug(display_client, redirect_uri),
+            platform_slug=platform_slug,
+            local_approve_url=f"{local_api}/connections/approve?{local_qs}",
+            pairing_code=pairing_code,
         )
+
+    @app.post("/oauth/internal/approve")
+    async def internal_loopback_approve(request: Request) -> Response:
+        """Loopback-only handoff from local 127.0.0.1:8000 approval UI (never public)."""
+        _prune_expired()
+        provided_secret = request.headers.get("x-circuit-loopback-secret", "")
+        if (
+            not _is_direct_loopback(request)
+            or not provided_secret
+            or not hmac.compare_digest(provided_secret, lb_secret)
+        ):
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        body = await request.json()
+        req_id = str(body.get("req_id", "")).strip()
+        pairing_code = str(body.get("pairing_code", "")).strip().upper()
+        api_key = _clean_api_key(str(body.get("ecb_api_key", "")))
+        pending = pending_auths.get(req_id)
+        if pending is None or pending.expires_at < time.time():
+            return JSONResponse(
+                {"error": "invalid_request", "error_description": "Pending request expired."},
+                status_code=400,
+            )
+        if not hmac.compare_digest(pairing_code, pending.pairing_code):
+            return JSONResponse(
+                {"error": "invalid_request", "error_description": "Pairing code mismatch."},
+                status_code=403,
+            )
+        if not await _validate_ecb_key(api_key):
+            return JSONResponse(
+                {"error": "invalid_key", "error_description": "Key validation failed."},
+                status_code=403,
+            )
+        pending_auths.pop(req_id, None)
+        raw_code = secrets.token_urlsafe(32)
+        c_hash = _sha256_hex(raw_code)
+        auth_codes[c_hash] = _AuthCode(
+            code_hash=c_hash,
+            client_id=pending.client_id,
+            redirect_uri=pending.redirect_uri,
+            code_challenge=pending.code_challenge,
+            scope=pending.scope,
+            upstream_api_key=api_key,
+            expires_at=time.time() + _AUTH_CODE_TTL_S,
+        )
+        qs: dict[str, str] = {"code": raw_code}
+        if pending.state:
+            qs["state"] = pending.state
+        sep = "&" if "?" in pending.redirect_uri else "?"
+        return JSONResponse({"redirect_url": f"{pending.redirect_uri}{sep}{urlencode(qs)}"})
 
     @app.post("/oauth/authorize")
     async def authorize_submit(

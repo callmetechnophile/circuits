@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html as html_mod
 import json
+import re
 import socket
 import threading
 import time
@@ -285,6 +287,182 @@ async def test_oauth_gateway_route_isolation_dcr_pkce_and_mcp_proxy(
                     write,
                     _,
                 ),
+                ClientSession(read, write) as session,
+            ):
+                await session.initialize()
+                plist = json.loads((await session.call_tool("project_list", {})).content[0].text)
+                assert [p["id"] for p in plist["projects"]] == [p1.id]
+    finally:
+        svc.close()
+
+
+@pytest.mark.asyncio
+async def test_one_click_local_approval_zero_paste_and_security_gates(
+    surreal_settings: Settings, admin_caller: CallerContext
+) -> None:
+    svc = build_container(surreal_settings)
+    try:
+        p1 = svc.projects.register(
+            admin_caller, ProjectCreate(slug="oneclick-p1", name="OneClick Project")
+        )
+        lb_secret = "test-loopback-secret-0123456789abcdef"
+        api_port = _free_port()
+        gw_port = _free_port()
+        api_cfg = surreal_settings.model_copy(
+            update={"api_host": "127.0.0.1", "api_port": api_port, "mcp_path": "/mcp"}
+        )
+        api_app = create_app(
+            api_cfg,
+            container=svc,
+            mount_mcp=True,
+            allowed_hosts=["127.0.0.1", "localhost"],
+            oauth_gateway_local_url=f"http://127.0.0.1:{gw_port}",
+            oauth_loopback_secret=lb_secret,
+        )
+        gw_app = create_oauth_gateway_app(
+            upstream_base_url=f"http://127.0.0.1:{api_port}",
+            public_base_url="https://oneclick-test.example.org",
+            mcp_path="/mcp",
+            loopback_secret=lb_secret,
+            local_api_url=f"http://127.0.0.1:{api_port}",
+        )
+
+        with _run_uvicorn(api_app, api_port), _run_uvicorn(gw_app, gw_port) as gw_base:
+            api_base = f"http://127.0.0.1:{api_port}"
+            verifier = "oneclick_pkce_verifier_secret_value_0123456789"
+            challenge = _s256(verifier)
+            callback = "https://oauth-redirect.googleusercontent.com/r/oneclick-test"
+
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                reg = await client.post(
+                    f"{gw_base}/oauth/register",
+                    json={"client_name": "Google", "redirect_uris": [callback]},
+                )
+                assert reg.status_code == 201
+                cid = reg.json()["client_id"]
+
+                # 1. Public consent page offers One-Click local approval & pairing code
+                consent = await client.get(
+                    f"{gw_base}/oauth/authorize",
+                    params={
+                        "response_type": "code",
+                        "client_id": cid,
+                        "redirect_uri": callback,
+                        "code_challenge": challenge,
+                        "code_challenge_method": "S256",
+                        "state": "oc-state",
+                    },
+                )
+                assert consent.status_code == 200
+                assert "Approve on This Computer (One Click)" in consent.text
+                assert "Pairing code:" in consent.text
+                assert "ecb_key_" in consent.text  # inside collapsed manual fallback
+
+                m_url = re.search(
+                    r'href="(http://127\.0\.0\.1:\d+/connections/approve\?[^"]+)"', consent.text
+                )
+                assert m_url is not None
+                approve_url = html_mod.unescape(m_url.group(1))
+                qs = parse_qs(urlparse(approve_url).query)
+                req_id = qs["req"][0]
+                pair = qs["pair"][0]
+
+                # 2. Internal gateway endpoint hidden from proxied/unauthenticated requests (404)
+                r_proxied = await client.post(
+                    f"{gw_base}/oauth/internal/approve",
+                    headers={
+                        "CF-Connecting-IP": "203.0.113.10",
+                        "X-Circuit-Loopback-Secret": lb_secret,
+                    },
+                    json={"req_id": req_id, "pairing_code": pair, "ecb_api_key": "ecb_key_x"},
+                )
+                assert r_proxied.status_code == 404
+                r_bad_sec = await client.post(
+                    f"{gw_base}/oauth/internal/approve",
+                    headers={"X-Circuit-Loopback-Secret": "wrong-secret"},
+                    json={"req_id": req_id, "pairing_code": pair, "ecb_api_key": "ecb_key_x"},
+                )
+                assert r_bad_sec.status_code == 404
+
+                # 3. Local approve UI blocks proxied requests (403)
+                r_ui_proxied = await client.get(
+                    approve_url, headers={"X-Forwarded-For": "203.0.113.10"}
+                )
+                assert r_ui_proxied.status_code == 403
+
+                # 4. Local approve UI loads with CSRF cookie, pre-checked project, zero keys leaked
+                r_ui = await client.get(approve_url)
+                assert r_ui.status_code == 200
+                assert pair in r_ui.text
+                assert p1.id in r_ui.text
+                assert "ecb_key_" not in r_ui.text
+                m_csrf = re.search(r'name="csrf_token" value="([^"]+)"', r_ui.text)
+                assert m_csrf is not None
+                csrf = m_csrf.group(1)
+
+                # 5. Bad CSRF rejected (403)
+                r_bad_csrf = await client.post(
+                    f"{api_base}/connections/approve",
+                    data={
+                        "csrf_token": "bad-csrf",
+                        "req_id": req_id,
+                        "pairing_code": pair,
+                        "client_name": "Google",
+                        "platform_id": "gemini-enterprise",
+                        "role": "agent",
+                        "project_ids": [p1.id],
+                    },
+                )
+                assert r_bad_csrf.status_code == 403
+
+                # 6. One-click approve mints scoped key in background & redirects straight back
+                r_ok = await client.post(
+                    f"{api_base}/connections/approve",
+                    follow_redirects=False,
+                    data={
+                        "csrf_token": csrf,
+                        "req_id": req_id,
+                        "pairing_code": pair,
+                        "client_name": "Google",
+                        "platform_id": "gemini-enterprise",
+                        "role": "agent",
+                        "project_ids": [p1.id],
+                    },
+                )
+                assert r_ok.status_code == 302
+                loc = r_ok.headers["location"]
+                assert loc.startswith(callback)
+                assert "ecb_key_" not in loc
+                loc_qs = parse_qs(urlparse(loc).query)
+                assert loc_qs["state"] == ["oc-state"]
+                code = loc_qs["code"][0]
+
+                # 7. Replay of same pending request rejected (400)
+                r_replay = await client.post(
+                    f"{gw_base}/oauth/internal/approve",
+                    headers={"X-Circuit-Loopback-Secret": lb_secret},
+                    json={"req_id": req_id, "pairing_code": pair, "ecb_api_key": "ecb_key_dummy"},
+                )
+                assert r_replay.status_code == 400
+
+                # 8. Exchange PKCE code and call project_list over /mcp
+                tok_r = await client.post(
+                    f"{gw_base}/oauth/token",
+                    data={
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "code_verifier": verifier,
+                        "redirect_uri": callback,
+                    },
+                )
+                assert tok_r.status_code == 200
+                access_token = tok_r.json()["access_token"]
+
+            async with (
+                httpx.AsyncClient(
+                    headers={"Authorization": f"Bearer {access_token}"}, timeout=15.0
+                ) as hc,
+                streamable_http_client(f"{gw_base}/mcp", http_client=hc) as (read, write, _),
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()

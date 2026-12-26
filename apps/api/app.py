@@ -13,7 +13,11 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from apps.api.connections_ui import build_connections_router, render_connections_ui
+from apps.api.connections_ui import (
+    build_connections_router,
+    build_local_approve_router,
+    render_connections_ui,
+)
 from apps.mcp.server import create_mcp_server, current_caller_var
 from ecb.config import Settings
 from ecb.domain.enums import ConflictStatus, EntityType, OperationType, RecordState
@@ -45,7 +49,17 @@ from ecb.security.rate_limit import SlidingWindowRateLimiter
 from ecb.services.container import ServiceContainer, build_container
 
 _logger = logging.getLogger("ecb.api")
-_PUBLIC_PATHS = frozenset({"/health", "/ready", "/openapi.json", "/docs", "/redoc", "/connections"})
+_PUBLIC_PATHS = frozenset(
+    {
+        "/health",
+        "/ready",
+        "/openapi.json",
+        "/docs",
+        "/redoc",
+        "/connections",
+        "/connections/approve",
+    }
+)
 
 
 def _extract_header(headers: list[tuple[bytes, bytes]], name: bytes) -> str | None:
@@ -216,6 +230,8 @@ def create_app(
     container: ServiceContainer | None = None,
     mount_mcp: bool = True,
     allowed_hosts: list[str] | None = None,
+    oauth_gateway_local_url: str | None = None,
+    oauth_loopback_secret: str | None = None,
 ) -> FastAPI:
     """Create the FastAPI application with typed REST endpoints and optional /mcp mount."""
     cfg = settings or Settings()
@@ -703,6 +719,12 @@ def create_app(
 
     app.include_router(router)
     app.include_router(build_connections_router(_get_caller))
+    app.include_router(
+        build_local_approve_router(
+            gateway_local_url=oauth_gateway_local_url or "http://127.0.0.1:8050",
+            loopback_secret=oauth_loopback_secret,
+        )
+    )
     app.add_middleware(ECBAuthAndLoggingMiddleware, container=svc)
 
     # Mount Streamable HTTP MCP endpoint last so FastAPI routes take precedence.
