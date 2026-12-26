@@ -182,6 +182,16 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         "DEFINE INDEX IF NOT EXISTS ix_memberships_client_id "
         "ON TABLE project_memberships FIELDS client_id;"
     ),
+    # 16. mcp_connection_profiles (M8 universal endpoint generator metadata — no plaintext keys)
+    "DEFINE TABLE IF NOT EXISTS mcp_connection_profiles SCHEMALESS;",
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_conn_profiles_platform "
+        "ON TABLE mcp_connection_profiles FIELDS platform_id;"
+    ),
+    (
+        "DEFINE INDEX IF NOT EXISTS ix_conn_profiles_client "
+        "ON TABLE mcp_connection_profiles FIELDS client_id;"
+    ),
 )
 
 

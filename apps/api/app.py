@@ -13,6 +13,7 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from apps.api.connections_ui import build_connections_router, render_connections_ui
 from apps.mcp.server import create_mcp_server, current_caller_var
 from ecb.config import Settings
 from ecb.domain.enums import ConflictStatus, EntityType, OperationType, RecordState
@@ -44,7 +45,7 @@ from ecb.security.rate_limit import SlidingWindowRateLimiter
 from ecb.services.container import ServiceContainer, build_container
 
 _logger = logging.getLogger("ecb.api")
-_PUBLIC_PATHS = frozenset({"/health", "/ready", "/openapi.json", "/docs", "/redoc"})
+_PUBLIC_PATHS = frozenset({"/health", "/ready", "/openapi.json", "/docs", "/redoc", "/connections"})
 
 
 def _extract_header(headers: list[tuple[bytes, bytes]], name: bytes) -> str | None:
@@ -266,6 +267,10 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, Any]:
         return {"status": "ok", "service": "ecb", "mode": "local-only", "database": "surrealdb"}
+
+    @app.get("/connections", include_in_schema=False)
+    def connections_page() -> Response:
+        return render_connections_ui()
 
     @app.get("/ready")
     def ready(response: Response) -> dict[str, Any]:
@@ -691,6 +696,7 @@ def create_app(
         return svc.auth.revoke_credential(caller, client_id).model_dump(mode="json")
 
     app.include_router(router)
+    app.include_router(build_connections_router(_get_caller))
     app.add_middleware(ECBAuthAndLoggingMiddleware, container=svc)
 
     # Mount Streamable HTTP MCP endpoint last so FastAPI routes take precedence.

@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     tunnel_client_bin: str = "tunnel-client"
     tunnel_id: str = ""
     tunnel_profile: str = "ecb-local"
+    tunnel_health_url: str = "http://127.0.0.1:8090"
+
+    # Optional real public HTTPS base URL (e.g., reverse proxy / Cloudflare Tunnel)
+    # Leave blank until actually provisioned; M8 never fabricates placeholder domains.
+    public_mcp_base_url: str = ""
 
     @property
     def allowed_hosts_list(self) -> list[str]:

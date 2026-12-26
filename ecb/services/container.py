@@ -15,6 +15,7 @@ from adapters.surrealdb import (
     make_surreal_uow_factory,
 )
 from ecb.config import Settings
+from ecb.m8.service import ConnectionService
 from ecb.repositories.interfaces import UnitOfWork
 from ecb.security.auth_service import AuthService
 from ecb.services.audit_service import AuditService
@@ -45,6 +46,7 @@ class ServiceContainer:
     sync: SyncService
     coordination: CoordinationService
     intelligence: IntelligenceService
+    connections: ConnectionService
     server_manager: LocalSurrealManager | None = None
 
     def uow(self) -> UnitOfWork:
@@ -93,6 +95,7 @@ def build_container(
     uow_factory = cast(Callable[[], UnitOfWork], make_surreal_uow_factory(active_surreal))
     project_service = ProjectService(uow_factory)
 
+    auth_service = AuthService(uow_factory)
     return ServiceContainer(
         settings=settings,
         surreal_db=active_surreal,
@@ -103,9 +106,10 @@ def build_container(
         specs=SpecificationService(uow_factory),
         decisions=DecisionService(uow_factory),
         audit=AuditService(uow_factory),
-        auth=AuthService(uow_factory),
+        auth=auth_service,
         sync=SyncService(uow_factory),
         coordination=CoordinationService(uow_factory),
         intelligence=IntelligenceService(uow_factory),
+        connections=ConnectionService(settings, active_surreal, auth_service, uow_factory),
         server_manager=manager,
     )
