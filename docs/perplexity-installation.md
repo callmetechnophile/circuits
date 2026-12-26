@@ -29,10 +29,18 @@ Because CIRCUIT is self-hosted and local-first, `plugin/mcp.json` is **intention
 4. Expose `127.0.0.1:8050` via an outbound HTTPS tunnel (e.g., a named Cloudflare Tunnel for a permanent domain).
 5. In Perplexity → **Plugins → Add custom → Add MCP connector → Remote**:
    - **Name:** `CIRCUIT`
+   - **Icon:** Upload `plugin/assets/circuit-logo.png` (`256×256` transparent PNG, `<10 KB`)
    - **MCP Server URL:** `https://<your-domain>/mcp`
    - **Transport:** `Streamable HTTP`
    - **Authentication:** `OAuth`
-6. Approve PKCE `S256` consent using a **scoped non-admin** CIRCUIT API key.
+   - Or via CLI (displays **`CIRCUIT`** with the official logo instead of the default plug icon):
+     ```bash
+     perplexity computer connectors create "CIRCUIT" --url https://<your-domain>/mcp --transport streamable-http --auth oauth --description "Connect web AI agents to local IDEs and engineering development environments." --icon plugin/assets/circuit-logo.png
+     perplexity computer connectors connect "CIRCUIT"
+     ```
+6. Approve PKCE `S256` consent using a **scoped non-admin** CIRCUIT API key (`python scripts/circuit_key.py perplexity-web`).
+
+> **Why uploaded skill-only ZIPs show a plug icon & lowercase `circuit`:** Perplexity's upload profile for Agent Plugins 1.0.0 requires lowercase kebab-case `name` (`"circuit"`), ignores custom `icon` properties in `plugin.json`, and currently does not render `assets/icon.png` in the **Plugins** card for skill-only ZIP uploads. Perplexity renders custom names and icons on **custom remote MCP connectors** (and plugins created from them).
 
 ## 3. Verify Connectivity
 
