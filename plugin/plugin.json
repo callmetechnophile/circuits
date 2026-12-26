@@ -3,7 +3,7 @@
   "name": "circuit",
   "version": "0.1.0",
   "display_name": "CIRCUIT",
-  "description": "A tool that connects web agents to local IDEs through MCP, OAuth 2.1, and persistent local SurrealDB engineering context.",
+  "description": "Connect web AI agents to local IDEs and engineering development environments through CIRCUIT.",
   "author": {
     "name": "callmetechnophile",
     "url": "https://github.com/callmetechnophile/circuit"
@@ -11,7 +11,6 @@
   "license": "MIT",
   "homepage": "https://github.com/callmetechnophile/circuit",
   "repository": "https://github.com/callmetechnophile/circuit",
-  "mcp": "./mcp.json",
   "skills": [
     "./skills/circuit/SKILL.md"
   ],
@@ -31,7 +30,7 @@
   },
   "extensions": {
     "com.perplexity": {
-      "connector_mode": "remote",
+      "connector_mode": "skill-only-until-permanent-https",
       "requires_https": true,
       "supports_oauth_dcr": true,
       "oauth_callback_uris": [

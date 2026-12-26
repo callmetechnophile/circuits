@@ -16,16 +16,19 @@ def test_plugin_and_marketplace_manifests_valid_and_secret_free() -> None:
     meta = validate_distribution(REPO_ROOT)
     assert meta["name"] == "circuit"
     assert meta["version"] == "0.1.0"
+    assert meta["has_remote_mcp"] is False
 
-    # Verify marketplace source matches plugin/
+    # Verify marketplace source matches plugin/ and omits dangling mcp ref
     mp = json.loads((REPO_ROOT / ".agents" / "plugins" / "marketplace.json").read_text("utf-8"))
     assert mp["plugins"][0]["source"] == "plugin"
+    assert "mcp" not in mp["plugins"][0]
 
-    # Verify remote mcp.json uses streamable-http and has NO stdio command
-    mj = json.loads((REPO_ROOT / "plugin" / "mcp.json").read_text("utf-8"))
-    srv = mj["mcpServers"]["circuit"]
-    assert srv["transport"] == "streamable-http"
-    assert "command" not in srv
+    # Verify plugin.json matches exact CIRCUIT description and has no dangling mcp ref
+    pj = json.loads((REPO_ROOT / "plugin" / "plugin.json").read_text("utf-8"))
+    assert pj["name"] == "circuit"
+    assert "Connect web AI agents to local IDEs" in pj["description"]
+    assert "mcp" not in pj
+    assert not (REPO_ROOT / "plugin" / "mcp.json").exists()
 
 
 def test_reproducible_plugin_zip_is_byte_for_byte_deterministic(tmp_path: Path) -> None:
@@ -38,9 +41,8 @@ def test_reproducible_plugin_zip_is_byte_for_byte_deterministic(tmp_path: Path) 
     with zipfile.ZipFile(zip_a) as zf:
         names = set(zf.namelist())
         assert "plugin.json" in names
-        assert "mcp.json" in names
         assert "skills/circuit/SKILL.md" in names
-        assert ".well-known/ai-plugin.json" in names
+        assert "mcp.json" not in names
 
 
 def test_installer_preserves_existing_servers_backs_up_and_uninstalls(tmp_path: Path) -> None:
